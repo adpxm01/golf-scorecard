@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" role="img" aria-label="Golf Scorecard">
+  <rect width="180" height="180" fill="#0c5c34"/>
+  <path d="M78 28 V152" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+  <path d="M82 32 L150 60 L82 88 Z" fill="#ffffff"/>
+</svg>
