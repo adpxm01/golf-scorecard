@@ -832,6 +832,8 @@ textarea {
   .stepper { gap: 6px; }
   .pen-btn, .ob-btn { font-size: 14px; }
   .link-row { grid-template-columns: minmax(0, 1fr); }
+  .more-note { display: none; }
+  .more-btn > span:first-child { flex: 1 1 auto; }
 }
 
 @media (min-width: 440px) {

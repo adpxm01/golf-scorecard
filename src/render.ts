@@ -111,6 +111,8 @@ function holeScreen(options: RenderOptions): string {
   const gir = girShots(par);
   const pending = pendingMove ? nextHoleMismatch(hole) : null;
   const last = state.current === 17;
+  // While the Next-hole check panel is open it carries the warning; hide the inline copy.
+  const inlineHidden = pending ? " hidden" : "";
 
   return `
     <section class="card hole-card" aria-label="Hole ${state.current + 1}">
@@ -151,9 +153,9 @@ function holeScreen(options: RenderOptions): string {
           ${stepper("score", hole.score, 0, 80, "Score", "stepper-lg")}
         </div>
         <p id="score-equation" class="${mismatch ? "equation bad" : "equation"}">${hole.shotsToGreen} shots + ${penalties} penalties + ${hole.putts} putts = ${expected}</p>
-        ${mismatch ? `<p id="score-warning" class="warning">${esc(mismatchMessage(hole) ?? "")}</p>` : ""}
+        ${mismatch ? `<p id="score-warning" class="warning"${inlineHidden}>${esc(mismatchMessage(hole) ?? "")}</p>` : ""}
         ${mismatch && showSmartHint(hole) ? `<p id="score-hint" class="hint">${esc(REHIT_HINT)}</p>` : ""}
-        ${mismatch ? `<button type="button" class="tap add-btn" data-action="use-calculated">Use calculated score</button>` : ""}
+        ${mismatch ? `<button type="button" class="tap add-btn" data-action="use-calculated"${inlineHidden}>Use calculated score</button>` : ""}
       </div>
 
       <button type="button" class="tap more-btn${detailOpen ? " is-open" : ""}" data-action="more-detail" aria-expanded="${detailOpen ? "true" : "false"}" aria-controls="more-detail"${forced ? ` aria-disabled="true"` : ""}>
