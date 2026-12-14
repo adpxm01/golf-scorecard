@@ -5,6 +5,7 @@ import {
   addPenalty,
   buildCsv,
   clamp,
+  clearApproachIfGir,
   emptyRound,
   removePenalty,
   setCount,
@@ -102,7 +103,9 @@ function resetHoleUi(): void {
 
 function updateCurrent(next: RoundState["draft"][number]): void {
   const draft = state.draft.slice();
-  draft[state.current] = next;
+  const par = courseById(state.courseId).pars[state.current] ?? 4;
+  // A hole that became a GIR drops its (unexported) approach miss, in this one place.
+  draft[state.current] = clearApproachIfGir(par, next);
   state = { ...state, draft };
   commit("Saved");
 }

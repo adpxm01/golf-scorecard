@@ -7,6 +7,7 @@ import {
   clamp,
   formulaScore,
   girState,
+  hasScore,
   isPlayed,
   LIMITS,
   needsScore,
@@ -28,20 +29,20 @@ export function formatToPar(diff: number): string {
 export interface ToPar {
   diff: number;
   thru: number;
-  /** Played holes still at score 0. They count in thru and add 0, and are flagged. */
+  /** Played holes still at score 0. Not in diff or thru, but flagged. */
   needsScore: number;
   label: string;
 }
 
-/** Score vs par over the played holes only (see isPlayed). thru = number of played holes. */
+/** Score vs par over played holes that have a score (see hasScore). thru = number of those holes. */
 export function scoreToPar(state: RoundState, course: Course): ToPar {
   let diff = 0;
   let thru = 0;
   let missing = 0;
   state.draft.forEach((hole, index) => {
-    if (!isPlayed(hole)) return;
-    thru += 1;
     if (needsScore(hole)) missing += 1;
+    if (!hasScore(hole)) return;
+    thru += 1;
     diff += hole.score - (course.pars[index] ?? 4);
   });
   return { diff, thru, needsScore: missing, label: `${formatToPar(diff)} thru ${thru}` };
@@ -52,23 +53,31 @@ export function needsScoreText(count: number): string {
   return count === 1 ? "1 hole needs a score" : `${count} holes need a score`;
 }
 
+/** Summary note: "1 hole needs a score. It isn't in your total until you fix it." */
+export function needsScoreNote(count: number): string {
+  return count === 1
+    ? `${needsScoreText(count)}. It isn't in your total until you fix it.`
+    : `${needsScoreText(count)}. They aren't in your total until you fix them.`;
+}
+
 export interface NineStatus {
+  /** Played holes with a score (see hasScore). */
   played: number;
-  /** Sum of the played holes' scores. */
+  /** Sum of those holes' scores. */
   total: number;
   complete: boolean;
 }
 
 function nineStatus(holes: HoleDraft[]): NineStatus {
-  const played = holes.filter(isPlayed);
+  const scored = holes.filter(hasScore);
   return {
-    played: played.length,
-    total: played.reduce((sum, hole) => sum + hole.score, 0),
-    complete: played.length === holes.length,
+    played: scored.length,
+    total: scored.reduce((sum, hole) => sum + hole.score, 0),
+    complete: scored.length === holes.length,
   };
 }
 
-/** Out (1-9) / In (10-18) totals, each only once all nine holes are played. */
+/** Out (1-9) / In (10-18) totals, each only once all nine holes are played and scored. */
 export function nineTotals(state: RoundState): { out: number | null; inn: number | null } {
   const out = nineStatus(state.draft.slice(0, 9));
   const inn = nineStatus(state.draft.slice(9, 18));
@@ -77,7 +86,8 @@ export function nineTotals(state: RoundState): { out: number | null; inn: number
 
 /**
  * The Out / In text shared by the top bar and the summary:
- * "Out 43" once all nine are played, "Out — (4 of 9)" part way, nothing before the first.
+ * "Out 43" once all nine are played and scored, "Out — (4 of 9)" part way (a score-0 hole
+ * keeps it there until fixed), nothing before the first scored hole.
  */
 export function nineLabels(state: RoundState): string[] {
   const label = (name: string, nine: NineStatus): string | null => {
@@ -125,9 +135,9 @@ export function scoreEquation(hole: HoleDraft): string {
   )} = ${formulaScore(hole)}`;
 }
 
-/** The Green-in-regulation button is lit only when the hole really is a GIR (girState "hit"). */
+/** The Green-in-regulation button is lit only on a played hole that really is a GIR (girState "hit"). */
 export function girButtonOn(par: number, hole: HoleDraft): boolean {
-  return girState(par, hole) === "hit";
+  return isPlayed(hole) && girState(par, hole) === "hit";
 }
 
 /** Shots to green for a green in regulation: par − 2, kept inside the stepper limits. */

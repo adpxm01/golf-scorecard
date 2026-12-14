@@ -8,6 +8,7 @@ import {
   girButtonOn,
   hasDetailData,
   holeTone,
+  needsScoreNote,
   needsScoreText,
   nextHoleMismatch,
   nineLabels,
@@ -73,17 +74,23 @@ describe("half-filled and score-0 holes in the top bar", () => {
     expect(holeTone(round.draft[1], 4)).toBe("empty");
   });
 
-  it("keeps a played hole lowered to 0 in thru and flags it", () => {
+  it("leaves a played hole lowered to 0 out of the total and thru, but flags it", () => {
     const round = emptyRound("2026-12-14");
-    round.draft[0] = scored(2, 2);
-    round.draft[1] = stepScore(scored(2, 2), -4);
+    // QA repro: hole 1 Fairway, GIR, 2 putts, score lowered to 0 showed "−4 thru 1".
+    const fairwayGir = setCount(setCount(setTee(emptyHole(), "F"), "shotsToGreen", 2), "putts", 2);
+    round.draft[0] = stepScore(fairwayGir, -4);
+    expect(round.draft[0].score).toBe(0);
+    expect(scoreToPar(round, course)).toEqual({ diff: 0, thru: 0, needsScore: 1, label: "E thru 0" });
+    round.draft[1] = scored(3, 2); // par 4, score 5
     const toPar = scoreToPar(round, course);
-    expect(toPar.thru).toBe(2);
+    expect(toPar.thru).toBe(1);
     expect(toPar.needsScore).toBe(1);
-    expect(toPar.diff).toBe(0 + (0 - 4));
-    expect(holeTone(round.draft[1], 4)).toBe("needs");
+    expect(toPar.label).toBe("+1 thru 1");
+    expect(holeTone(round.draft[0], 4)).toBe("needs");
     expect(needsScoreText(1)).toBe("1 hole needs a score");
     expect(needsScoreText(2)).toBe("2 holes need a score");
+    expect(needsScoreNote(1)).toBe("1 hole needs a score. It isn't in your total until you fix it.");
+    expect(needsScoreNote(2)).toBe("2 holes need a score. They aren't in your total until you fix them.");
   });
 });
 
@@ -99,6 +106,17 @@ describe("Out and In totals", () => {
     expect(nineLabels(round)).toEqual(["Out 45", "In — (1 of 9)"]);
     for (let i = 9; i < 18; i += 1) round.draft[i] = scored(2, 2);
     expect(nineLabels(round)).toEqual(["Out 45", "In 36"]);
+  });
+
+  it("keeps a nine at \"— (n of 9)\" while one of its holes needs a score", () => {
+    const round = emptyRound("2026-12-14");
+    for (let i = 0; i < 9; i += 1) round.draft[i] = scored(3, 2);
+    expect(nineLabels(round)).toEqual(["Out 45"]);
+    round.draft[4] = stepScore(scored(3, 2), -5);
+    expect(nineLabels(round)).toEqual(["Out — (8 of 9)"]);
+    expect(nineTotals(round).out).toBeNull();
+    round.draft[4] = scored(3, 2);
+    expect(nineLabels(round)).toEqual(["Out 45"]);
   });
 
   it("shows each nine only once all nine holes are entered", () => {
@@ -182,6 +200,13 @@ describe("GIR button highlight", () => {
     expect(girButtonOn(4, ob)).toBe(false);
     expect(girButtonOn(4, setCount(setTee(emptyHole(), "H"), "shotsToGreen", 2))).toBe(false);
     expect(girButtonOn(4, scored(3, 2))).toBe(false);
+  });
+
+  it("stays off on an OB re-tee hole with 0 shots to green (not played)", () => {
+    const retee = setTeeObMode(setTee(emptyHole(), "OB"), "OB-retee");
+    expect(retee.shotsToGreen).toBe(0);
+    expect(girButtonOn(4, retee)).toBe(false);
+    expect(girButtonOn(5, retee)).toBe(false);
   });
 });
 

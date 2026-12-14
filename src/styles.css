@@ -303,8 +303,15 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   white-space: nowrap;
   overflow: hidden;
 }
-/* "Par 3 / none" may wrap to two lines on narrow phones instead of being cut off. */
-.tee-none { white-space: normal; overflow-wrap: break-word; }
+/* "Par 3 / none" stays on one line at 320-430px: only its text shrinks; the button keeps
+   the same grid width as the other six. (~10px at 320, ~12px at 390, ~13px at 430.) */
+.tee-grid > .tee-none {
+  padding: 0 1px;
+  font-size: clamp(10px, 3.1vw, 14px);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  text-overflow: clip;
+}
 
 /* OB sub-choice: soft red panel tied to the OB tee button. */
 .ob-panel {

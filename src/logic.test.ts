@@ -8,11 +8,11 @@ import {
   REHIT_HINT,
   addPenalty,
   approachMissCsv,
+  clearApproachIfGir,
   buildCsv,
   coursePar,
   emptyHole,
   emptyRound,
-  formatVsPar,
   formulaScore,
   girState,
   isPlayed,
@@ -333,9 +333,6 @@ describe("round summary and Tiger 5", () => {
     expect(summary.score).toBe(4 + 5 + 7 + 3 + 4 + 4 + 6 + 8);
     expect(summary.parPlayed).toBe(4 + 4 + 4 + 4 + 4 + 3 + 5 + 4);
     expect(summary.vsPar).toBe(9);
-    expect(formatVsPar(summary.vsPar)).toBe("+9");
-    expect(formatVsPar(0)).toBe("E");
-    expect(formatVsPar(-2)).toBe("-2");
     expect(summary.out).toBe(41);
     expect(summary.inn).toBe(0);
 
@@ -448,18 +445,57 @@ describe("summary counts played holes only", () => {
     expect(summary.needsScore).toBe(0);
   });
 
-  it("counts a score-0 played hole, adds its 0 and reports it as needing a score", () => {
+  it("keeps a score-0 played hole out of score, vs par and Out, and reports it as needing a score", () => {
     const round = emptyRound(DATE);
     round.draft[0] = played({ tee: "F", shotsToGreen: 2, putts: 2 });
     round.draft[1] = stepScore(played({ tee: "F", shotsToGreen: 2, putts: 2 }), -4);
     const summary = summarize(round, course);
     expect(summary.holesEntered).toBe(2);
+    expect(summary.holesScored).toBe(1);
     expect(summary.needsScore).toBe(1);
     expect(summary.score).toBe(4);
-    expect(summary.parPlayed).toBe(8);
+    expect(summary.parPlayed).toBe(4);
+    expect(summary.vsPar).toBe(0);
+    expect(summary.out).toBe(4);
     expect(summary.fairwaysHit).toBe(2);
     // The CSV still writes exactly what is stored.
     expect(buildCsv(round, course).split("\n")[2]).toBe("2026-12-12,Pinewoods G&CC Baguio,blue,5557,2,4,0,2,2,0,F,0,0,,0,");
+  });
+});
+
+describe("score-0 only round", () => {
+  it("has no score total and no vs par (QA: was \"0 (-4)\")", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = stepScore(played({ tee: "F", shotsToGreen: 2, putts: 2 }), -4);
+    const summary = summarize(round, course);
+    expect(summary.holesScored).toBe(0);
+    expect(summary.needsScore).toBe(1);
+    expect(summary.score).toBe(0);
+    expect(summary.vsPar).toBe(0);
+  });
+});
+
+describe("approach miss cleared when the hole becomes a GIR", () => {
+  it("clears a saved miss once shots to green drop back to a GIR, CSV unchanged", () => {
+    // Fairway, 3 shots to green on a par 4, approach short, then back to 2 shots.
+    let hole = setCount(setTee(emptyHole(), "F"), "shotsToGreen", 3);
+    hole = clearApproachIfGir(4, toggleApproach(hole, "short"));
+    expect(hole.approachMiss).toBe("short");
+    expect(approachMissCsv(4, hole)).toBe("short");
+    hole = clearApproachIfGir(4, setCount(hole, "shotsToGreen", 2));
+    expect(hole.approachMiss).toBeNull();
+    expect(hole).toEqual({ ...setCount(setTee(emptyHole(), "F"), "shotsToGreen", 2) });
+    expect(approachMissCsv(4, hole)).toBe("");
+  });
+
+  it("leaves the hole untouched when it is not a GIR or has no miss", () => {
+    const miss = toggleApproach(setCount(emptyHole(), "shotsToGreen", 3), "left");
+    expect(clearApproachIfGir(4, miss)).toBe(miss);
+    const gir = setCount(emptyHole(), "shotsToGreen", 2);
+    expect(clearApproachIfGir(4, gir)).toBe(gir);
+    // Same shots, longer par: still a miss for par 3, a GIR for par 5.
+    expect(clearApproachIfGir(3, miss).approachMiss).toBe("left");
+    expect(clearApproachIfGir(5, miss).approachMiss).toBeNull();
   });
 });
 

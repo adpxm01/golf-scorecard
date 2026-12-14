@@ -5,6 +5,8 @@ import {
   girButtonOn,
   girShots,
   holeTone,
+  formatToPar,
+  needsScoreNote,
   needsScoreText,
   nineLabels,
   obModeLabel,
@@ -16,7 +18,6 @@ import {
   APPROACH_OPTIONS,
   buildCsv,
   coursePar,
-  formatVsPar,
   isPlayed,
   mismatchMessage,
   PENALTY_OPTIONS,
@@ -211,7 +212,7 @@ function summaryScreen(options: RenderOptions): string {
   const { state, resetArmed, copyFlash } = options;
   const course = courseById(state.courseId);
   const summary = summarize(state, course);
-  const scoreText = summary.holesEntered ? `${summary.score} (${formatVsPar(summary.vsPar)})` : "—";
+  const scoreText = summary.holesScored ? `${summary.score} (${formatToPar(summary.vsPar)})` : "—";
   const nineText = nineLabels(state).join(" · ");
   return `
     <button type="button" class="tap back-btn" data-action="back-to-holes">‹ Back to holes</button>
@@ -390,7 +391,7 @@ function summaryCard(
       <p class="hero-label">Score</p>
       <p class="hero-score">${esc(scoreText)}</p>
       <p class="hero-sub">${esc(nineText ? `${nineText} · ${holesText}` : holesText)}</p>
-      ${summary.needsScore ? `<p class="warning needs-warning" role="status">! ${esc(needsScoreText(summary.needsScore))}. Its score counts as 0 until you fix it.</p>` : ""}
+      ${summary.needsScore ? `<p class="warning needs-warning" role="status">! ${esc(needsScoreNote(summary.needsScore))}</p>` : ""}
       <div class="stat-grid">
         ${stat("Fairways", `${summary.fairwaysHit} / ${summary.fairwaysPossible}`)}
         ${stat("Greens in regulation", `${summary.girHit} / ${summary.girPossible}`)}

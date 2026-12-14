@@ -136,15 +136,30 @@ function syncScore(hole: HoleDraft): HoleDraft {
  *  - the golfer typed a score in by hand (scoreManual and score > 0), so a score-only entry is
  *    never dropped.
  *
- * A played hole whose score is 0 still counts as played; it is flagged by needsScore().
+ * A played hole whose score is 0 still counts as played; it is flagged by needsScore() and kept
+ * out of score totals, vs par, Out/In and "thru" (see hasScore()).
  */
 export function isPlayed(hole: HoleDraft): boolean {
   return hole.shotsToGreen >= 1 || (hole.scoreManual && hole.score > 0);
 }
 
-/** A played hole with no score yet (score lowered to 0). Counted, but flagged everywhere. */
+/** A played hole with no score yet (score lowered to 0). Flagged everywhere, never added to totals. */
 export function needsScore(hole: HoleDraft): boolean {
   return isPlayed(hole) && hole.score <= 0;
+}
+
+/** A played hole with a real score (>= 1): the only holes in score totals, vs par, Out/In and thru. */
+export function hasScore(hole: HoleDraft): boolean {
+  return isPlayed(hole) && hole.score >= 1;
+}
+
+/**
+ * Once a hole is a green in regulation for its par, an approach miss no longer applies
+ * (it is not exported), so it is cleared back to the empty value (null, as in emptyHole).
+ */
+export function clearApproachIfGir(par: number, hole: HoleDraft): HoleDraft {
+  if (hole.approachMiss === null || girState(par, hole) !== "hit") return hole;
+  return { ...hole, approachMiss: null };
 }
 
 /** GIR needs a real shot or penalty. A blank hole is not a green in regulation. */
@@ -291,8 +306,10 @@ export function buildCsv(state: RoundState, course: Course): string {
 export interface Summary {
   /** Played holes (see isPlayed). */
   holesEntered: number;
-  /** Played holes that still have score 0 (see needsScore). Their 0 is in the totals. */
+  /** Played holes that still have score 0 (see needsScore). They are not in the totals. */
   needsScore: number;
+  /** Played holes with a score (see hasScore): the holes in score, parPlayed, vsPar, out, inn. */
+  holesScored: number;
   score: number;
   parPlayed: number;
   vsPar: number;
@@ -322,6 +339,7 @@ export function summarize(state: RoundState, course: Course): Summary {
   const summary: Summary = {
     holesEntered: 0,
     needsScore: 0,
+    holesScored: 0,
     score: 0,
     parPlayed: 0,
     vsPar: 0,
@@ -351,8 +369,13 @@ export function summarize(state: RoundState, course: Course): Summary {
   state.draft.forEach((hole, index) => {
     if (!isPlayed(hole)) return;
     const par = course.pars[index] ?? 4;
-    if (index < 9) summary.out += hole.score;
-    else summary.inn += hole.score;
+    if (hasScore(hole)) {
+      summary.holesScored += 1;
+      summary.score += hole.score;
+      summary.parPlayed += par;
+      if (index < 9) summary.out += hole.score;
+      else summary.inn += hole.score;
+    }
 
     const tee = teePenalty(hole);
     const other = otherPenaltyStrokes(hole);
@@ -368,8 +391,6 @@ export function summarize(state: RoundState, course: Course): Summary {
 
     if (needsScore(hole)) summary.needsScore += 1;
     summary.holesEntered += 1;
-    summary.score += hole.score;
-    summary.parPlayed += par;
     summary.putts += hole.putts;
     summary.chips += hole.chips;
     summary.fringePutts += hole.fringePutts;
@@ -395,12 +416,6 @@ export function summarize(state: RoundState, course: Course): Summary {
 
   summary.vsPar = summary.score - summary.parPlayed;
   return summary;
-}
-
-export function formatVsPar(vsPar: number): string {
-  if (vsPar === 0) return "E";
-  if (vsPar > 0) return `+${vsPar}`;
-  return String(vsPar);
 }
 
 export function coursePar(course: Course): number {
