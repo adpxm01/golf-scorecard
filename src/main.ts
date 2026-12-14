@@ -6,6 +6,7 @@ import {
   buildCsv,
   clamp,
   clearApproachIfGir,
+  clearHole,
   emptyRound,
   removePenalty,
   setCount,
@@ -156,11 +157,14 @@ function showView(next: View): void {
 }
 
 function finishMove(move: Exclude<PendingMove, null>): void {
-  if (move === "finish") showView("summary");
+  if (move === "finish" || move === "summary") showView("summary");
   else goTo(move);
 }
 
-/** Next, Previous, a strip cell or Finish: stop on a hole whose score disagrees with the formula. */
+/**
+ * Next, Previous, a strip cell, Finish or Round summary: stop on a hole whose score disagrees
+ * with the formula, or that has entries but no shots to green (see shouldCheckBeforeLeaving).
+ */
 function requestMove(move: Exclude<PendingMove, null>): void {
   if (shouldCheckBeforeLeaving(state, move)) {
     pendingMove = move;
@@ -234,7 +238,7 @@ app.addEventListener("click", (event) => {
 
   /* The Next-hole check only lasts until the golfer does something else. */
   const move = pendingMove;
-  if (action !== "use-calculated-next" && action !== "keep-score") pendingMove = null;
+  if (action !== "use-calculated-next" && action !== "keep-score" && action !== "clear-hole-next") pendingMove = null;
 
   if (action === "more-detail") {
     if (control.getAttribute("aria-disabled") === "true") {
@@ -261,6 +265,12 @@ app.addEventListener("click", (event) => {
     finishMove(move ?? state.current + 1);
     return;
   }
+  if (action === "clear-hole-next") {
+    pendingMove = null;
+    updateCurrent(clearHole());
+    finishMove(move ?? state.current + 1);
+    return;
+  }
   if (action === "keep-score") {
     pendingMove = null;
     finishMove(move ?? state.current + 1);
@@ -271,7 +281,7 @@ app.addEventListener("click", (event) => {
     return;
   }
   if (action === "summary") {
-    showView("summary");
+    requestMove("summary");
     return;
   }
   if (action === "back-to-holes") {

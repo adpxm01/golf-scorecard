@@ -10,7 +10,12 @@ import {
   holeTone,
   needsScoreNote,
   needsScoreText,
+  attentionMessage,
+  flagNote,
+  flagText,
+  holesToCheck,
   nextHoleMismatch,
+  offerCalculated,
   nineLabels,
   nineTotals,
   obModeLabel,
@@ -100,20 +105,20 @@ describe("Out and In totals", () => {
     expect(nineLabels(round)).toEqual([]);
     for (let i = 0; i < 4; i += 1) round.draft[i] = scored(3, 2);
     round.draft[6] = setCount(emptyHole(), "putts", 2); // not played
-    expect(nineLabels(round)).toEqual(["Out — (4 of 9)"]);
+    expect(nineLabels(round)).toEqual(["Front 9: 4 of 9 done"]);
     for (let i = 4; i < 9; i += 1) round.draft[i] = scored(3, 2);
     round.draft[12] = scored(3, 2);
-    expect(nineLabels(round)).toEqual(["Out 45", "In — (1 of 9)"]);
+    expect(nineLabels(round)).toEqual(["Out 45", "Back 9: 1 of 9 done"]);
     for (let i = 9; i < 18; i += 1) round.draft[i] = scored(2, 2);
     expect(nineLabels(round)).toEqual(["Out 45", "In 36"]);
   });
 
-  it("keeps a nine at \"— (n of 9)\" while one of its holes needs a score", () => {
+  it("keeps a nine at \"n of 9 done\" while one of its holes needs a score", () => {
     const round = emptyRound("2026-12-14");
     for (let i = 0; i < 9; i += 1) round.draft[i] = scored(3, 2);
     expect(nineLabels(round)).toEqual(["Out 45"]);
     round.draft[4] = stepScore(scored(3, 2), -5);
-    expect(nineLabels(round)).toEqual(["Out — (8 of 9)"]);
+    expect(nineLabels(round)).toEqual(["Front 9: 8 of 9 done"]);
     expect(nineTotals(round).out).toBeNull();
     round.draft[4] = scored(3, 2);
     expect(nineLabels(round)).toEqual(["Out 45"]);
@@ -146,11 +151,12 @@ describe("Next-hole mismatch check", () => {
     const round = emptyRound("2026-12-14");
     round.current = 3;
     round.draft[3] = stepScore(scored(3, 2), 1);
-    const expected = { score: 6, calculated: 5 };
+    const expected = { kind: "mismatch", score: 6, calculated: 5 };
     expect(shouldCheckBeforeLeaving(round, 4)).toEqual(expected); // Next
     expect(shouldCheckBeforeLeaving(round, 2)).toEqual(expected); // Previous
     expect(shouldCheckBeforeLeaving(round, 15)).toEqual(expected); // strip cell
     expect(shouldCheckBeforeLeaving(round, "finish")).toEqual(expected);
+    expect(shouldCheckBeforeLeaving(round, "summary")).toEqual(expected); // Round summary button
     expect(shouldCheckBeforeLeaving(round, 3)).toBeNull();
     round.draft[3] = useCalculatedScore(round.draft[3]);
     expect(shouldCheckBeforeLeaving(round, 4)).toBeNull();
@@ -255,5 +261,83 @@ describe("friendly date", () => {
     expect(friendlyDate("2026-13-01")).toBe("2026-13-01");
     expect(friendlyDate("14/12/2026")).toBe("14/12/2026");
     expect(friendlyDate("")).toBe("");
+  });
+});
+
+describe("holes that need checking (entries but no shots to green)", () => {
+  // QA B1: 2 shots + 2 putts (score 4), then shots to green lowered back to 0.
+  const lowered = (): HoleDraft => setCount(scored(2, 2), "shotsToGreen", 0);
+
+  it("flags the hole in the top bar and summary and keeps it out of the total", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = lowered();
+    expect(round.draft[0].score).toBe(2);
+    expect(scoreToPar(round, course).thru).toBe(0);
+    expect(nineLabels(round)).toEqual([]);
+    expect(holeTone(round.draft[0], 4)).toBe("empty"); // neutral colour; the strip adds "!"
+    const check = holesToCheck(round);
+    expect(check).toEqual({ needsScore: 0, needsAttention: 1, total: 1 });
+    expect(flagText(check)).toBe("1 hole needs checking");
+    expect(flagNote(check)).toBe("1 hole needs checking. It isn't in your total until you fix it.");
+  });
+
+  it("counts both kinds together, and keeps the old words for score-0 holes only", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = stepScore(scored(2, 2), -4); // played, score 0
+    expect(flagText(holesToCheck(round))).toBe("1 hole needs a score");
+    round.draft[1] = setCount(emptyHole(), "putts", 2); // putts only
+    round.draft[2] = setTee(emptyHole(), "F"); // tee only
+    const check = holesToCheck(round);
+    expect(check).toEqual({ needsScore: 1, needsAttention: 2, total: 3 });
+    expect(flagText(check)).toBe("3 holes need checking");
+    expect(flagNote(check)).toBe("3 holes need checking. They aren't in your total until you fix them.");
+  });
+
+  it("says plainly what is wrong", () => {
+    expect(attentionMessage(1, lowered())).toBe("Hole 1 has a score of 2 but no shots to green.");
+    expect(attentionMessage(7, setTee(emptyHole(), "F"))).toBe("Hole 7 has entries but no shots to green.");
+  });
+});
+
+describe("should the golfer be stopped before leaving the hole?", () => {
+  const targets = [4, 2, 15, "finish", "summary"] as const;
+
+  it("stops on a hole that needs checking, for every way off the hole", () => {
+    const round = emptyRound("2026-12-14");
+    round.current = 3;
+    round.draft[3] = setCount(scored(2, 2), "shotsToGreen", 0);
+    for (const to of targets) {
+      expect(shouldCheckBeforeLeaving(round, to)).toEqual({ kind: "attention", hole: 4, score: 2, calculated: 2 });
+    }
+    expect(shouldCheckBeforeLeaving(round, 3)).toBeNull(); // staying put
+  });
+
+  it("does not offer a calculated score of 0, or one equal to the score", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = setTee(emptyHole(), "F"); // score 0, calculated 0
+    const teeOnly = shouldCheckBeforeLeaving(round, 1);
+    expect(teeOnly).toEqual({ kind: "attention", hole: 1, score: 0, calculated: 0 });
+    expect(offerCalculated(teeOnly!)).toBe(false);
+    round.draft[0] = stepScore(emptyHole(), 5); // score typed in, calculated 0
+    expect(offerCalculated(shouldCheckBeforeLeaving(round, 1)!)).toBe(false);
+    round.draft[0] = setCount(scored(2, 2), "shotsToGreen", 0); // score 2 = calculated 2
+    expect(offerCalculated(shouldCheckBeforeLeaving(round, 1)!)).toBe(false);
+    round.draft[0] = stepScore(setCount(emptyHole(), "putts", 2), 3); // score 5, calculated 2
+    expect(offerCalculated(shouldCheckBeforeLeaving(round, 1)!)).toBe(true);
+  });
+
+  it("lets the golfer go from an empty, a played or a fixed hole", () => {
+    const round = emptyRound("2026-12-14");
+    for (const to of targets) expect(shouldCheckBeforeLeaving(round, to)).toBeNull();
+    round.draft[0] = scored(2, 2);
+    for (const to of targets) expect(shouldCheckBeforeLeaving(round, to)).toBeNull();
+  });
+
+  it("still stops on a mismatch (including score 0) before the Round summary", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = stepScore(scored(2, 2), 2);
+    expect(shouldCheckBeforeLeaving(round, "summary")).toEqual({ kind: "mismatch", score: 6, calculated: 4 });
+    round.draft[0] = stepScore(scored(2, 2), -4);
+    expect(shouldCheckBeforeLeaving(round, "summary")).toEqual({ kind: "mismatch", score: 0, calculated: 4 });
   });
 });

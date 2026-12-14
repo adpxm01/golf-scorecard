@@ -16,7 +16,9 @@ import {
   formulaScore,
   girState,
   isPlayed,
+  clearHole,
   mismatchMessage,
+  needsAttention,
   needsScore,
   normalizeHole,
   penaltyDetails,
@@ -359,7 +361,7 @@ describe("round summary and Tiger 5", () => {
     expect(summary.twoChipHoles).toBe(2);
   });
 
-  it("does not call a score-only hole a green in regulation", () => {
+  it("leaves a score-only hole (no shots to green) out of every stat, and flags it", () => {
     const round = emptyRound(DATE);
     round.draft[0] = {
       ...emptyHole(),
@@ -367,10 +369,12 @@ describe("round summary and Tiger 5", () => {
       scoreManual: true,
     };
     const summary = summarize(round, course);
-    expect(summary.holesEntered).toBe(1);
+    expect(needsAttention(round.draft[0])).toBe(true);
+    expect(summary.holesEntered).toBe(0);
+    expect(summary.score).toBe(0);
     expect(summary.girHit).toBe(0);
     expect(summary.girPossible).toBe(0);
-    expect(summary.doubles).toBe(1);
+    expect(summary.doubles).toBe(0);
   });
 
   it("counts an up-and-down only when the short game and putts get down in two", () => {
@@ -403,10 +407,14 @@ describe("played rule", () => {
     expect(isPlayed(setCount(emptyHole(), "shotsToGreen", 1))).toBe(true);
   });
 
-  it("keeps a score typed in by hand, even with no shots", () => {
-    expect(isPlayed(stepScore(emptyHole(), 5))).toBe(true);
-    // Typed down to 0 again: nothing left to count.
-    expect(isPlayed(stepScore(stepScore(emptyHole(), 5), -5))).toBe(false);
+  it("does not count a score typed in by hand with no shots, but flags it", () => {
+    const scoreOnly = stepScore(emptyHole(), 5);
+    expect(isPlayed(scoreOnly)).toBe(false);
+    expect(needsAttention(scoreOnly)).toBe(true);
+    // Typed down to 0 again: nothing left, nothing to flag.
+    const back = stepScore(scoreOnly, -5);
+    expect(isPlayed(back)).toBe(false);
+    expect(needsAttention(back)).toBe(false);
   });
 
   it("still counts a played hole lowered to score 0, and flags it", () => {
@@ -605,3 +613,58 @@ describe("dates and storage", () => {
 function otherStrokes(hole: HoleDraft): number {
   return totalPenalties(hole) - teePenalty(hole).strokes;
 }
+
+describe("needs attention (entries but no shots to green)", () => {
+  it("flags the QA repro: 2 shots + 2 putts, then shots lowered back to 0", () => {
+    let hole = setCount(setCount(emptyHole(), "shotsToGreen", 2), "putts", 2);
+    expect(hole.score).toBe(4);
+    expect(needsAttention(hole)).toBe(false);
+    hole = setCount(hole, "shotsToGreen", 0);
+    expect(hole.score).toBe(2);
+    expect(isPlayed(hole)).toBe(false);
+    expect(needsAttention(hole)).toBe(true);
+    expect(needsScore(hole)).toBe(false);
+  });
+
+  it("covers every kind of entry, but not an empty hole or the remembered OB mode", () => {
+    expect(needsAttention(emptyHole())).toBe(false);
+    expect(needsAttention({ ...emptyHole(), teeObMode: "OB-retee" })).toBe(false);
+    expect(needsAttention(setCount(emptyHole(), "putts", 1))).toBe(true);
+    expect(needsAttention(setCount(emptyHole(), "chips", 1))).toBe(true);
+    expect(needsAttention(setCount(emptyHole(), "fringePutts", 1))).toBe(true);
+    expect(needsAttention(addPenalty(emptyHole()))).toBe(true);
+    expect(needsAttention(toggleRecovery(emptyHole(), "2nd"))).toBe(true);
+    expect(needsAttention(toggleApproach(emptyHole(), "short"))).toBe(true);
+    for (const tee of ["F", "L", "R", "B", "H", "OB", "-"] as const) {
+      expect(needsAttention(setTee(emptyHole(), tee))).toBe(true);
+    }
+    // Played holes are never "needs attention" (a score-0 played hole is needsScore instead).
+    expect(needsAttention(setCount(emptyHole(), "shotsToGreen", 1))).toBe(false);
+  });
+
+  it("keeps flagged holes out of the summary totals", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = setCount(setCount(setCount(emptyHole(), "shotsToGreen", 2), "putts", 2), "shotsToGreen", 0);
+    const summary = summarize(round, course);
+    expect(summary.holesEntered).toBe(0);
+    expect(summary.holesScored).toBe(0);
+    expect(summary.score).toBe(0);
+    expect(summary.putts).toBe(0);
+  });
+
+  it("Clear this hole gives back an empty hole", () => {
+    expect(clearHole()).toEqual(emptyHole());
+    expect(needsAttention(clearHole())).toBe(false);
+  });
+
+  it("does not change the CSV for putts-only, penalty-only or tee-only holes", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = setCount(emptyHole(), "putts", 3);
+    round.draft[1] = addPenalty(emptyHole());
+    round.draft[2] = setTee(emptyHole(), "F");
+    const rows = buildCsv(round, course).split("\n");
+    expect(rows[1]).toBe(`${DATE},${course.csvName},${course.tees},${course.yards},1,${course.pars[0]},3,3,0,0,,0,0,,0,`);
+    expect(rows[2].split(",").slice(6, 10)).toEqual(["1", "0", "0", "1"]);
+    expect(rows[3].split(",").slice(6, 11)).toEqual(["0", "0", "0", "0", "F"]);
+  });
+});

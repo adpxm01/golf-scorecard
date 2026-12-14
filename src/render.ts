@@ -1,18 +1,22 @@
 import { courseById, COURSES } from "./courses";
 import {
+  attentionMessage,
   detailForcedOpen,
+  flagNote,
+  flagText,
+  holesToCheck,
   friendlyDate,
   girButtonOn,
   girShots,
   holeTone,
   formatToPar,
-  needsScoreNote,
-  needsScoreText,
   nineLabels,
   obModeLabel,
+  offerCalculated,
   scoreEquation,
   scoreToPar,
   shouldCheckBeforeLeaving,
+  type LeaveCheck,
 } from "./flow";
 import {
   APPROACH_OPTIONS,
@@ -20,6 +24,7 @@ import {
   coursePar,
   isPlayed,
   mismatchMessage,
+  needsAttention,
   PENALTY_OPTIONS,
   REHIT_HINT,
   showApproachMiss,
@@ -46,7 +51,7 @@ const TEE_BUTTONS: { id: TeeShot; text: string; label: string }[] = [
   { id: "B", text: "Bunker", label: "Bunker" },
   { id: "H", text: "Hazard", label: "Hazard" },
   { id: "OB", text: "OB", label: "Out of bounds" },
-  { id: "-", text: "Par 3 / none", label: "None / par 3" },
+  { id: "-", text: "Par\u00a03\u00a0/ none", label: "None / par 3" }, // wraps only before "none"
 ];
 
 const RECOVERY_BUTTONS: { id: "None" | RecoveryShot; label: string }[] = [
@@ -57,8 +62,8 @@ const RECOVERY_BUTTONS: { id: "None" | RecoveryShot; label: string }[] = [
 ];
 
 export type View = "holes" | "summary";
-/** Where the golfer was going when the leave-hole check stopped them: a hole index or Finish. */
-export type PendingMove = number | "finish" | null;
+/** Where the golfer was going when the leave-hole check stopped them: a hole index, Finish or Round summary. */
+export type PendingMove = number | "finish" | "summary" | null;
 
 export interface RenderOptions {
   state: RoundState;
@@ -78,7 +83,8 @@ export function renderApp(options: RenderOptions): string {
   const par = course.pars[state.current] ?? 4;
   const toPar = scoreToPar(state, course);
   const title = view === "summary" ? "Round summary" : `Hole ${state.current + 1} · Par ${par}`;
-  const nineText = nineLabels(state).join(" · ");
+  const nines = nineLabels(state);
+  const check = holesToCheck(state);
 
   return `
     <header class="topbar">
@@ -90,8 +96,8 @@ export function renderApp(options: RenderOptions): string {
           }</p>
         </div>
         <div class="topbar-row topbar-sub">
-          <p class="nines">${esc(nineText)}${
-            toPar.needsScore ? `<span class="needs-note">! ${esc(needsScoreText(toPar.needsScore))}</span>` : ""
+          <p class="nines">${nines.map((text) => `<span class="nine">${esc(text)}</span>`).join("")}${
+            check.total ? `<span class="needs-note">! ${esc(flagText(check))}</span>` : ""
           }</p>
           <p id="save-status" class="status status-${statusKind(options.status)}" role="status" aria-live="polite">${esc(statusText(options.status))}</p>
         </div>
@@ -109,6 +115,7 @@ function holeScreen(options: RenderOptions): string {
   const par = course.pars[state.current] ?? 4;
   const penalties = totalPenalties(hole);
   const mismatch = mismatchMessage(hole) !== null;
+  const attention = needsAttention(hole);
   const forced = detailForcedOpen(par, hole);
   const detailOpen = forced || options.detailOpen;
   const gir = girShots(par);
@@ -157,6 +164,7 @@ function holeScreen(options: RenderOptions): string {
           ${stepper("score", hole.score, 0, 80, "Score", "stepper-lg")}
         </div>
         <p id="score-equation" class="${mismatch ? "equation bad" : "equation"}">${esc(scoreEquation(hole))}</p>
+        ${attention ? `<p id="attention-note" class="hint attention-note"${inlineHidden}>This hole doesn't count yet. Add shots to green.</p>` : ""}
         ${mismatch ? `<p id="score-warning" class="warning"${inlineHidden}>${esc(mismatchMessage(hole) ?? "")}</p>` : ""}
         ${mismatch && showSmartHint(hole) ? `<p id="score-hint" class="hint">${esc(REHIT_HINT)}</p>` : ""}
         ${mismatch ? `<button type="button" class="tap add-btn" data-action="use-calculated"${inlineHidden}>Use calculated score</button>` : ""}
@@ -171,19 +179,7 @@ function holeScreen(options: RenderOptions): string {
         ${detailSection(hole, par, penalties, helpOpen)}
       </div>
 
-      ${
-        pending
-          ? `<div class="check-panel" role="alert">
-              <p class="check-text">${
-                pending.score === 0
-                  ? `No score yet, but shots add up to ${pending.calculated}`
-                  : `Score ${pending.score} but shots add up to ${pending.calculated}`
-              }</p>
-              <button type="button" class="tap primary" data-action="use-calculated-next">Use calculated score (${pending.calculated})</button>
-              <button type="button" class="tap" data-action="keep-score">Keep ${pending.score}</button>
-            </div>`
-          : ""
-      }
+      ${pending ? checkPanel(pending, hole) : ""}
       ${last ? `<button type="button" class="tap primary finish-btn" data-action="finish">Finish round</button>` : ""}
       ${nav(state.current, Boolean(pending))}
     </section>
@@ -208,15 +204,37 @@ function holeScreen(options: RenderOptions): string {
     </section>`;
 }
 
+function checkPanel(check: LeaveCheck, hole: HoleDraft): string {
+  if (check.kind === "attention") {
+    return `<div class="check-panel" role="alert">
+        <p class="check-text">${esc(attentionMessage(check.hole, hole))}</p>
+        <p class="check-sub">It won't count until it has shots to green.</p>
+        <button type="button" class="tap primary" data-action="clear-hole-next">Clear this hole</button>
+        ${offerCalculated(check) ? `<button type="button" class="tap" data-action="use-calculated-next">Use calculated score (${check.calculated})</button>` : ""}
+        <button type="button" class="tap" data-action="keep-score">Keep it</button>
+      </div>`;
+  }
+  return `<div class="check-panel" role="alert">
+      <p class="check-text">${
+        check.score === 0
+          ? `No score yet, but shots add up to ${check.calculated}`
+          : `Score ${check.score} but shots add up to ${check.calculated}`
+      }</p>
+      <button type="button" class="tap primary" data-action="use-calculated-next">Use calculated score (${check.calculated})</button>
+      <button type="button" class="tap" data-action="keep-score">Keep ${check.score}</button>
+    </div>`;
+}
+
 function summaryScreen(options: RenderOptions): string {
   const { state, resetArmed, copyFlash } = options;
   const course = courseById(state.courseId);
   const summary = summarize(state, course);
   const scoreText = summary.holesScored ? `${summary.score} (${formatToPar(summary.vsPar)})` : "—";
   const nineText = nineLabels(state).join(" · ");
+  const check = holesToCheck(state);
   return `
     <button type="button" class="tap back-btn" data-action="back-to-holes">‹ Back to holes</button>
-    ${summaryCard(course, summary, scoreText, nineText, state.date)}
+    ${summaryCard(course, summary, scoreText, nineText, state.date, check.total ? flagNote(check) : "")}
     <section class="card">
       <h2 class="card-title">Copy round</h2>
       <p class="help">Stays on this phone. 16 columns, ready to paste to Tiger.</p>
@@ -382,6 +400,7 @@ function summaryCard(
   scoreText: string,
   nineText: string,
   date: string,
+  flag: string,
 ): string {
   const holesText = `${summary.holesEntered} of 18 holes`;
   return `
@@ -391,7 +410,7 @@ function summaryCard(
       <p class="hero-label">Score</p>
       <p class="hero-score">${esc(scoreText)}</p>
       <p class="hero-sub">${esc(nineText ? `${nineText} · ${holesText}` : holesText)}</p>
-      ${summary.needsScore ? `<p class="warning needs-warning" role="status">! ${esc(needsScoreNote(summary.needsScore))}</p>` : ""}
+      ${flag ? `<p class="warning needs-warning" role="status">! ${esc(flag)}</p>` : ""}
       <div class="stat-grid">
         ${stat("Fairways", `${summary.fairwaysHit} / ${summary.fairwaysPossible}`)}
         ${stat("Greens in regulation", `${summary.girHit} / ${summary.girPossible}`)}
@@ -431,20 +450,29 @@ const TONE_WORDS: Record<string, string> = {
   needs: "needs a score",
 };
 
+/** Strip box. needsScore: red "needs" tone + "!". needsAttention: neutral colour + "!". */
+
 function holeCell(hole: HoleDraft, par: number, index: number, current: boolean): string {
   const tone = holeTone(hole, par);
   const played = isPlayed(hole);
+  const check = needsAttention(hole);
   const status =
-    tone === "needs" ? TONE_WORDS.needs : played ? `score ${hole.score}, ${TONE_WORDS[tone]}` : "not played yet";
+    tone === "needs"
+      ? TONE_WORDS.needs
+      : check
+        ? "needs checking, no shots to green"
+        : played
+          ? `score ${hole.score}, ${TONE_WORDS[tone]}`
+          : "not played yet";
   const label = `Hole ${index + 1}, par ${par}, ${status}`;
   const mark =
-    tone === "needs"
+    tone === "needs" || check
       ? `<span class="tick tick-needs" aria-hidden="true">!</span>`
       : played
         ? `<span class="tick" aria-hidden="true">✓</span>`
         : "";
-  const value = tone === "needs" ? "–" : played ? String(hole.score) : "";
-  return `<button type="button" id="hole-${index}" class="hole tone-${tone}${index === 9 ? " back-nine" : ""}${current ? " is-current" : ""}" data-action="hole" data-index="${index}" aria-current="${current ? "true" : "false"}" aria-label="${esc(label)}"><span class="hn">${index + 1}</span><span class="hs">${value}</span>${mark}</button>`;
+  const value = tone === "needs" || check ? "–" : played ? String(hole.score) : "";
+  return `<button type="button" id="hole-${index}" class="hole tone-${tone}${check ? " needs-check" : ""}${index === 9 ? " back-nine" : ""}${current ? " is-current" : ""}" data-action="hole" data-index="${index}" aria-current="${current ? "true" : "false"}" aria-label="${esc(label)}"><span class="hn">${index + 1}</span><span class="hs">${value}</span>${mark}</button>`;
 }
 
 function nav(current: number, waiting = false): string {

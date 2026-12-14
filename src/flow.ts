@@ -10,6 +10,7 @@ import {
   hasScore,
   isPlayed,
   LIMITS,
+  needsAttention,
   needsScore,
   showApproachMiss,
   teePenalty,
@@ -60,6 +61,40 @@ export function needsScoreNote(count: number): string {
     : `${needsScoreText(count)}. They aren't in your total until you fix them.`;
 }
 
+/** Holes to flag: played with score 0 (needsScore) and not played but with entries (needsAttention). */
+export interface HolesToCheck {
+  needsScore: number;
+  needsAttention: number;
+  total: number;
+}
+
+export function holesToCheck(state: RoundState): HolesToCheck {
+  let score = 0;
+  let attention = 0;
+  for (const hole of state.draft) {
+    if (needsScore(hole)) score += 1;
+    else if (needsAttention(hole)) attention += 1;
+  }
+  return { needsScore: score, needsAttention: attention, total: score + attention };
+}
+
+/**
+ * The red flag in the top bar and summary. Only score-0 holes: "1 hole needs a score" (as before).
+ * Any hole with entries but no shots to green: "1 hole needs checking" / "2 holes need checking"
+ * (counting every flagged hole).
+ */
+export function flagText(check: HolesToCheck): string {
+  if (check.needsAttention === 0) return needsScoreText(check.needsScore);
+  return check.total === 1 ? "1 hole needs checking" : `${check.total} holes need checking`;
+}
+
+/** Summary note: "1 hole needs checking. It isn't in your total until you fix it." */
+export function flagNote(check: HolesToCheck): string {
+  return check.total === 1
+    ? `${flagText(check)}. It isn't in your total until you fix it.`
+    : `${flagText(check)}. They aren't in your total until you fix them.`;
+}
+
 export interface NineStatus {
   /** Played holes with a score (see hasScore). */
   played: number;
@@ -86,17 +121,18 @@ export function nineTotals(state: RoundState): { out: number | null; inn: number
 
 /**
  * The Out / In text shared by the top bar and the summary:
- * "Out 43" once all nine are played and scored, "Out — (4 of 9)" part way (a score-0 hole
- * keeps it there until fixed), nothing before the first scored hole.
+ * "Out 43" / "In 38" once all nine are played and scored; part way "Front 9: 4 of 9 done" /
+ * "Back 9: 2 of 9 done" (a flagged hole keeps it there until fixed); nothing before the first
+ * scored hole of that nine.
  */
 export function nineLabels(state: RoundState): string[] {
-  const label = (name: string, nine: NineStatus): string | null => {
+  const label = (total: string, partial: string, nine: NineStatus): string | null => {
     if (nine.played === 0) return null;
-    return nine.complete ? `${name} ${nine.total}` : `${name} — (${nine.played} of 9)`;
+    return nine.complete ? `${total} ${nine.total}` : `${partial}: ${nine.played} of 9 done`;
   };
   return [
-    label("Out", nineStatus(state.draft.slice(0, 9))),
-    label("In", nineStatus(state.draft.slice(9, 18))),
+    label("Out", "Front 9", nineStatus(state.draft.slice(0, 9))),
+    label("In", "Back 9", nineStatus(state.draft.slice(9, 18))),
   ].filter((text): text is string => text !== null);
 }
 
@@ -111,17 +147,46 @@ export function nextHoleMismatch(hole: HoleDraft): { score: number; calculated: 
   return { score: hole.score, calculated };
 }
 
+/** Where a move off the current hole goes: a hole index, Finish, or the Round summary button. */
+export type LeaveTarget = number | "finish" | "summary";
+
 /**
- * Should leaving hole `from` for `to` (Next, Previous, a strip cell, or Finish = "finish")
- * stop on the check panel first? Staying on the same hole never does.
+ * Why the leave-hole check stops the golfer.
+ * - "attention": entries but no shots to green (see needsAttention). Checked first.
+ *   Choices: Clear this hole / Keep it, plus Use calculated score only when that is above 0
+ *   and differs from the score.
+ * - "mismatch": score is not shots + penalties + putts (includes a played hole at score 0).
+ *   Choices: Use calculated score / Keep.
  */
-export function shouldCheckBeforeLeaving(
-  state: RoundState,
-  to: number | "finish",
-): { score: number; calculated: number } | null {
+export type LeaveCheck =
+  | { kind: "mismatch"; score: number; calculated: number }
+  | { kind: "attention"; hole: number; score: number; calculated: number };
+
+/**
+ * Should leaving the current hole for `to` (Next, Previous, a strip cell, Finish or Round
+ * summary) stop on the check panel first? Staying on the same hole never does.
+ */
+export function shouldCheckBeforeLeaving(state: RoundState, to: LeaveTarget): LeaveCheck | null {
   if (to === state.current) return null;
   const hole = state.draft[state.current];
-  return hole ? nextHoleMismatch(hole) : null;
+  if (!hole) return null;
+  if (needsAttention(hole)) {
+    return { kind: "attention", hole: state.current + 1, score: hole.score, calculated: formulaScore(hole) };
+  }
+  const mismatch = nextHoleMismatch(hole);
+  return mismatch ? { kind: "mismatch", ...mismatch } : null;
+}
+
+/** Offer "Use calculated score" on the attention panel only when it is a real, different score. */
+export function offerCalculated(check: LeaveCheck): boolean {
+  return check.calculated > 0 && check.calculated !== check.score;
+}
+
+/** "Hole 1 has a score of 2 but no shots to green." (or "...has entries..." when the score is 0). */
+export function attentionMessage(holeNumber: number, hole: HoleDraft): string {
+  return hole.score > 0
+    ? `Hole ${holeNumber} has a score of ${hole.score} but no shots to green.`
+    : `Hole ${holeNumber} has entries but no shots to green.`;
 }
 
 /** "1 shot + 1 penalty + 2 putts = 4", singular and plural done right. */
@@ -146,6 +211,7 @@ export function girShots(par: number): number {
   return clamp(par - 2, min, max);
 }
 
+/** Strip colour. A needsAttention hole stays "empty" (neutral); the strip adds its "!" mark. */
 export type HoleTone = "good" | "bogey" | "double" | "needs" | "empty";
 
 export function holeTone(hole: HoleDraft, par: number): HoleTone {

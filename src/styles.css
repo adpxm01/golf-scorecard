@@ -147,11 +147,16 @@ h1, h2, h3, h4, p { margin: 0; }
   font-size: 0.9rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  min-width: 0;
 }
+/* Each nine stays whole ("Front 9: 4 of 9 done"); the row may wrap between them. */
+.nine { white-space: nowrap; }
+.nine + .nine::before { content: " · "; }
+.nines .needs-note { display: inline-block; margin-top: 2px; }
+.nine + .needs-note { margin-left: 8px; }
 
 .needs-note {
-  margin-left: 8px;
+  margin-left: 0;
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--amber-bg);
@@ -303,14 +308,11 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   white-space: nowrap;
   overflow: hidden;
 }
-/* "Par 3 / none" stays on one line at 320-430px: only its text shrinks; the button keeps
-   the same grid width as the other six. (~10px at 320, ~12px at 390, ~13px at 430.) */
+/* "Par 3 / none" keeps the same font size and button size as the other six; on narrow
+   phones it wraps to two lines ("Par 3 /" over "none") inside the same 52px button. */
 .tee-grid > .tee-none {
-  padding: 0 1px;
-  font-size: clamp(10px, 3.1vw, 14px);
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: normal;
 }
 
 /* OB sub-choice: soft red panel tied to the OB tee button. */
@@ -576,6 +578,7 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   gap: 8px;
 }
 .check-text { font-weight: 800; color: var(--amber); font-size: 1.05rem; }
+.check-sub { margin-top: -4px; font-weight: 700; }
 .check-panel .tap { width: 100%; min-height: 52px; margin: 0; }
 
 /* ---------- Bottom nav: big, in thumb reach ---------- */
@@ -658,6 +661,8 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .hole.tone-double { background: var(--double-bg); color: var(--double-ink); border-color: var(--double-ink); }
 .hole.tone-needs { background: var(--amber-bg); color: var(--red); border: 2.5px dashed var(--red); }
 .hole.tone-empty .hn { color: var(--muted); }
+/* Entries but no shots to green: neutral colour, "!" mark, dashed edge. */
+.hole.needs-check { border-style: dashed; border-color: var(--ink); }
 .hole.is-current { box-shadow: 0 0 0 2.5px var(--card), 0 0 0 5px var(--ink); z-index: 1; }
 
 /* ---------- Round card: Date + Course (identical 48px boxes) ---------- */

@@ -128,19 +128,48 @@ function syncScore(hole: HoleDraft): HoleDraft {
 
 /**
  * The one "played" rule used by the top bar, Out/In, the hole strip, the summary,
- * Tiger 5 and the Next-hole check. (The CSV does not use it: it always exports all 18 rows.)
+ * Tiger 5 and the leave-hole check. (The CSV does not use it: it always exports all 18 rows.)
  *
- * A hole is PLAYED when
- *  - at least one shot to the green is recorded (shotsToGreen >= 1): every hole needs a stroke
- *    to reach the green or hole out, so penalties, putts or a tee choice alone do not count; or
- *  - the golfer typed a score in by hand (scoreManual and score > 0), so a score-only entry is
- *    never dropped.
+ * A hole is PLAYED when at least one shot to the green is recorded (shotsToGreen >= 1):
+ * every hole needs a stroke to reach the green or hole out.
  *
  * A played hole whose score is 0 still counts as played; it is flagged by needsScore() and kept
  * out of score totals, vs par, Out/In and "thru" (see hasScore()).
+ *
+ * A hole that is NOT played but has something entered (a score, putts, a penalty, a tee choice...)
+ * is flagged by needsAttention(), so it is never dropped without a warning.
  */
 export function isPlayed(hole: HoleDraft): boolean {
-  return hole.shotsToGreen >= 1 || (hole.scoreManual && hole.score > 0);
+  return hole.shotsToGreen >= 1;
+}
+
+/**
+ * "Needs attention": a hole that is NOT played (shotsToGreen 0) but has a score above 0 or any
+ * other entry: putts, chips, fringe putts, a penalty, a punch-out, an approach miss, or a tee
+ * choice. (teeObMode is not an entry: it is only read when tee === "OB".)
+ * Example: 2 shots + 2 putts, then shots lowered back to 0 -> score 2, no shots to green.
+ *
+ * Derived only, never stored. Like needsScore() it is flagged in the top bar, the summary and
+ * the hole strip, and stops the golfer on the leave-hole check. It stays out of every total,
+ * vs par, Out/In and "thru" until fixed. The CSV is NOT affected: it still exports every hole.
+ */
+export function needsAttention(hole: HoleDraft): boolean {
+  if (isPlayed(hole)) return false;
+  return (
+    hole.score > 0 ||
+    hole.putts > 0 ||
+    hole.chips > 0 ||
+    hole.fringePutts > 0 ||
+    hole.penalties.length > 0 ||
+    hole.recovery.length > 0 ||
+    hole.approachMiss !== null ||
+    hole.tee !== null
+  );
+}
+
+/** "Clear this hole": back to the empty defaults (same as a hole never touched). */
+export function clearHole(): HoleDraft {
+  return emptyHole();
 }
 
 /** A played hole with no score yet (score lowered to 0). Flagged everywhere, never added to totals. */
