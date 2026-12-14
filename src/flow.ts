@@ -3,7 +3,19 @@
  * quick-tap GIR, More detail, and the friendly date label.
  * Nothing here changes stored data or the CSV.
  */
-import { clamp, formulaScore, isEntered, LIMITS, showApproachMiss, teePenalty } from "./logic";
+import {
+  clamp,
+  formulaScore,
+  girState,
+  hasScore,
+  isPlayed,
+  LIMITS,
+  needsAttention,
+  needsScore,
+  showApproachMiss,
+  teePenalty,
+  totalPenalties,
+} from "./logic";
 import type { Course, HoleDraft, RoundState, TeeObMode } from "./types";
 
 const MINUS = "−";
@@ -18,34 +30,179 @@ export function formatToPar(diff: number): string {
 export interface ToPar {
   diff: number;
   thru: number;
+  /** Played holes still at score 0. Not in diff or thru, but flagged. */
+  needsScore: number;
   label: string;
 }
 
-/** Score vs par over the entered holes only. thru = number of entered holes. */
+/** Score vs par over played holes that have a score (see hasScore). thru = number of those holes. */
 export function scoreToPar(state: RoundState, course: Course): ToPar {
   let diff = 0;
   let thru = 0;
+  let missing = 0;
   state.draft.forEach((hole, index) => {
-    if (!isEntered(hole)) return;
+    if (needsScore(hole)) missing += 1;
+    if (!hasScore(hole)) return;
     thru += 1;
     diff += hole.score - (course.pars[index] ?? 4);
   });
-  return { diff, thru, label: `${formatToPar(diff)} thru ${thru}` };
+  return { diff, thru, needsScore: missing, label: `${formatToPar(diff)} thru ${thru}` };
 }
 
-/** Out (1-9) / In (10-18) totals, each only once all nine holes are entered. */
+/** "1 hole needs a score" / "2 holes need a score". */
+export function needsScoreText(count: number): string {
+  return count === 1 ? "1 hole needs a score" : `${count} holes need a score`;
+}
+
+/** Summary note: "1 hole needs a score. It isn't in your total until you fix it." */
+export function needsScoreNote(count: number): string {
+  return count === 1
+    ? `${needsScoreText(count)}. It isn't in your total until you fix it.`
+    : `${needsScoreText(count)}. They aren't in your total until you fix them.`;
+}
+
+/** Holes to flag: played with score 0 (needsScore) and not played but with entries (needsAttention). */
+export interface HolesToCheck {
+  needsScore: number;
+  needsAttention: number;
+  total: number;
+}
+
+export function holesToCheck(state: RoundState): HolesToCheck {
+  let score = 0;
+  let attention = 0;
+  for (const hole of state.draft) {
+    if (needsScore(hole)) score += 1;
+    else if (needsAttention(hole)) attention += 1;
+  }
+  return { needsScore: score, needsAttention: attention, total: score + attention };
+}
+
+/**
+ * The red flag in the top bar and summary. Only score-0 holes: "1 hole needs a score" (as before).
+ * Any hole with entries but no shots to green: "1 hole needs checking" / "2 holes need checking"
+ * (counting every flagged hole).
+ */
+export function flagText(check: HolesToCheck): string {
+  if (check.needsAttention === 0) return needsScoreText(check.needsScore);
+  return check.total === 1 ? "1 hole needs checking" : `${check.total} holes need checking`;
+}
+
+/** Summary note: "1 hole needs checking. It isn't in your total until you fix it." */
+export function flagNote(check: HolesToCheck): string {
+  return check.total === 1
+    ? `${flagText(check)}. It isn't in your total until you fix it.`
+    : `${flagText(check)}. They aren't in your total until you fix them.`;
+}
+
+export interface NineStatus {
+  /** Played holes with a score (see hasScore). */
+  played: number;
+  /** Sum of those holes' scores. */
+  total: number;
+  complete: boolean;
+}
+
+function nineStatus(holes: HoleDraft[]): NineStatus {
+  const scored = holes.filter(hasScore);
+  return {
+    played: scored.length,
+    total: scored.reduce((sum, hole) => sum + hole.score, 0),
+    complete: scored.length === holes.length,
+  };
+}
+
+/** Out (1-9) / In (10-18) totals, each only once all nine holes are played and scored. */
 export function nineTotals(state: RoundState): { out: number | null; inn: number | null } {
-  const total = (holes: HoleDraft[]): number | null =>
-    holes.every(isEntered) ? holes.reduce((sum, hole) => sum + hole.score, 0) : null;
-  return { out: total(state.draft.slice(0, 9)), inn: total(state.draft.slice(9, 18)) };
+  const out = nineStatus(state.draft.slice(0, 9));
+  const inn = nineStatus(state.draft.slice(9, 18));
+  return { out: out.complete ? out.total : null, inn: inn.complete ? inn.total : null };
 }
 
-/** Next-hole check: an entered hole whose score is not shots to green + penalties + putts. */
+/**
+ * The Out / In text shared by the top bar and the summary:
+ * "Out 43" / "In 38" once all nine are played and scored; part way "Front 9: 4 of 9 done" /
+ * "Back 9: 2 of 9 done" (a flagged hole keeps it there until fixed); nothing before the first
+ * scored hole of that nine.
+ */
+export function nineLabels(state: RoundState): string[] {
+  const label = (total: string, partial: string, nine: NineStatus): string | null => {
+    if (nine.played === 0) return null;
+    return nine.complete ? `${total} ${nine.total}` : `${partial}: ${nine.played} of 9 done`;
+  };
+  return [
+    label("Out", "Front 9", nineStatus(state.draft.slice(0, 9))),
+    label("In", "Back 9", nineStatus(state.draft.slice(9, 18))),
+  ].filter((text): text is string => text !== null);
+}
+
+/**
+ * Leave-hole check: the score is not shots to green + penalties + putts.
+ * An auto score always matches, so this only fires for a score changed by hand,
+ * including a played hole lowered to 0.
+ */
 export function nextHoleMismatch(hole: HoleDraft): { score: number; calculated: number } | null {
-  if (!isEntered(hole)) return null;
   const calculated = formulaScore(hole);
   if (calculated === hole.score) return null;
   return { score: hole.score, calculated };
+}
+
+/** Where a move off the current hole goes: a hole index, Finish, or the Round summary button. */
+export type LeaveTarget = number | "finish" | "summary";
+
+/**
+ * Why the leave-hole check stops the golfer.
+ * - "attention": entries but no shots to green (see needsAttention). Checked first.
+ *   Choices: Clear this hole / Keep it, plus Use calculated score only when that is above 0
+ *   and differs from the score.
+ * - "mismatch": score is not shots + penalties + putts (includes a played hole at score 0).
+ *   Choices: Use calculated score / Keep.
+ */
+export type LeaveCheck =
+  | { kind: "mismatch"; score: number; calculated: number }
+  | { kind: "attention"; hole: number; score: number; calculated: number };
+
+/**
+ * Should leaving the current hole for `to` (Next, Previous, a strip cell, Finish or Round
+ * summary) stop on the check panel first? Staying on the same hole never does.
+ */
+export function shouldCheckBeforeLeaving(state: RoundState, to: LeaveTarget): LeaveCheck | null {
+  if (to === state.current) return null;
+  const hole = state.draft[state.current];
+  if (!hole) return null;
+  if (needsAttention(hole)) {
+    return { kind: "attention", hole: state.current + 1, score: hole.score, calculated: formulaScore(hole) };
+  }
+  const mismatch = nextHoleMismatch(hole);
+  return mismatch ? { kind: "mismatch", ...mismatch } : null;
+}
+
+/** Offer "Use calculated score" on the attention panel only when it is a real, different score. */
+export function offerCalculated(check: LeaveCheck): boolean {
+  return check.calculated > 0 && check.calculated !== check.score;
+}
+
+/** "Hole 1 has a score of 2 but no shots to green." (or "...has entries..." when the score is 0). */
+export function attentionMessage(holeNumber: number, hole: HoleDraft): string {
+  return hole.score > 0
+    ? `Hole ${holeNumber} has a score of ${hole.score} but no shots to green.`
+    : `Hole ${holeNumber} has entries but no shots to green.`;
+}
+
+/** "1 shot + 1 penalty + 2 putts = 4", singular and plural done right. */
+export function scoreEquation(hole: HoleDraft): string {
+  const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+  const penalties = totalPenalties(hole);
+  return `${count(hole.shotsToGreen, "shot", "shots")} + ${count(penalties, "penalty", "penalties")} + ${count(
+    hole.putts,
+    "putt",
+    "putts",
+  )} = ${formulaScore(hole)}`;
+}
+
+/** The Green-in-regulation button is lit only on a played hole that really is a GIR (girState "hit"). */
+export function girButtonOn(par: number, hole: HoleDraft): boolean {
+  return isPlayed(hole) && girState(par, hole) === "hit";
 }
 
 /** Shots to green for a green in regulation: par − 2, kept inside the stepper limits. */
@@ -54,10 +211,12 @@ export function girShots(par: number): number {
   return clamp(par - 2, min, max);
 }
 
-export type HoleTone = "good" | "bogey" | "double" | "empty";
+/** Strip colour. A needsAttention hole stays "empty" (neutral); the strip adds its "!" mark. */
+export type HoleTone = "good" | "bogey" | "double" | "needs" | "empty";
 
 export function holeTone(hole: HoleDraft, par: number): HoleTone {
-  if (!isEntered(hole)) return "empty";
+  if (!isPlayed(hole)) return "empty";
+  if (needsScore(hole)) return "needs";
   const diff = hole.score - par;
   if (diff <= 0) return "good";
   if (diff === 1) return "bogey";
