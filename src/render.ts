@@ -101,7 +101,7 @@ export function renderApp(options: {
 
           <section class="card">
             <h3>Tee shot</h3>
-            <div class="choices tee-row" role="group" aria-label="Tee shot">
+            <div class="tee-grid" role="group" aria-label="Tee shot">
               ${TEE_BUTTONS.map((button) => choiceButton({
                 action: "tee",
                 value: button.id,
@@ -113,12 +113,13 @@ export function renderApp(options: {
             </div>
             ${
               hole.tee === "OB"
-                ? `<div class="choices pair-choices" role="group" aria-label="Out of bounds penalty">
+                ? `<div class="ob-panel" role="group" aria-label="Out of bounds penalty">
                     ${choiceButton({
                       action: "ob-mode",
                       value: "OB-drop",
                       pressed: hole.teeObMode === "OB-drop",
                       label: "OB drop (+2)",
+                      className: "ob-btn",
                       body: "OB drop (+2)",
                     })}
                     ${choiceButton({
@@ -126,6 +127,7 @@ export function renderApp(options: {
                       value: "OB-retee",
                       pressed: hole.teeObMode === "OB-retee",
                       label: "OB re-tee (+1)",
+                      className: "ob-btn",
                       body: "OB re-tee (+1)",
                     })}
                   </div>`
@@ -135,9 +137,9 @@ export function renderApp(options: {
 
           <section class="card">
             <h3>Penalties</h3>
-            <p id="tee-penalty" class="readonly">${esc(teePenaltyLabel(hole))}</p>
+            <p id="tee-penalty" class="readonly tee-penalty">${esc(teePenaltyLabel(hole))}</p>
             <h4>Non-tee-shot penalties</h4>
-            <p class="help">2nd shot and 3rd shot or later. The extra swing on a re-hit belongs in Shots to green.</p>
+            <p class="help penalty-help">2nd shot and 3rd shot or later. The extra swing on a re-hit belongs in Shots to green.</p>
             ${hole.penalties
               .map(
                 (penalty, index) => `
@@ -146,13 +148,14 @@ export function renderApp(options: {
                       <span>Penalty ${index + 1}</span>
                       <button type="button" class="tap text-btn" data-action="remove-penalty" data-index="${index}" aria-label="Remove penalty ${index + 1}">Remove</button>
                     </div>
-                    <div class="choices pair-choices" role="group" aria-label="Penalty ${index + 1} shot">
+                    <div class="penalty-shot-row" role="group" aria-label="Penalty ${index + 1} shot">
                       ${choiceButton({
                         action: "penalty-shot",
                         value: "2nd",
                         index,
                         pressed: penalty.shot === "2nd",
                         label: "2nd shot",
+                        className: "pen-btn",
                         body: "2nd",
                       })}
                       ${choiceButton({
@@ -161,10 +164,11 @@ export function renderApp(options: {
                         index,
                         pressed: penalty.shot === "3rd+",
                         label: "3rd shot or later",
+                        className: "pen-btn",
                         body: "3rd+",
                       })}
                     </div>
-                    <div class="choices kind-row" role="group" aria-label="Penalty ${index + 1} type">
+                    <div class="kind-row" role="group" aria-label="Penalty ${index + 1} type">
                       ${PENALTY_OPTIONS.map((option) =>
                         choiceButton({
                           action: "penalty-kind",
@@ -172,6 +176,7 @@ export function renderApp(options: {
                           index,
                           pressed: penalty.kind === option.kind,
                           label: option.label,
+                          className: "pen-btn kind-btn",
                           body: esc(option.label),
                         }),
                       ).join("")}
