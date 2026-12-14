@@ -120,14 +120,68 @@ h4 { font-size: 0.98rem; margin-top: 14px; }
   min-width: 0;
   max-width: 100%;
   font-weight: 600;
-  font-size: 16px;
+  font-size: 16px; /* >=16px stops iOS zooming on focus */
   border: 1.5px solid var(--line);
   border-radius: 12px;
-  background: var(--card);
+  background-color: var(--card);
+  color: var(--ink);
   padding: 10px 12px;
 }
 
-.field input, .field select { min-height: 48px; }
+/* Course select + date input: identical single-border boxes, native chrome removed. */
+.field select,
+.field input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  height: 48px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 12px;
+  line-height: 45px;
+  font-family: inherit;
+  font-weight: 600;
+  text-align: left;
+  box-shadow: none;
+  background-clip: padding-box;
+}
+
+.field select {
+  padding-right: 40px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1.5 1.5 7 7l5.5-5.5' fill='none' stroke='%2324382c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 14px 9px;
+}
+.field select::-ms-expand { display: none; }
+
+.field input[type="date"] {
+  -webkit-min-logical-width: 0;
+  min-width: 0;
+}
+.field input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 45px;
+  line-height: 45px;
+  margin: 0;
+}
+.field input[type="date"]::-webkit-datetime-edit {
+  padding: 0;
+  line-height: 45px;
+}
+.field input[type="date"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+.field input[type="date"]::-webkit-calendar-picker-indicator {
+  margin: 0 0 0 8px;
+  padding: 4px;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.field input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
 
 .hole-head {
   display: flex;
@@ -231,22 +285,57 @@ h4 { font-size: 0.98rem; margin-top: 14px; }
 }
 
 .choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.tee-row { margin-bottom: 8px; }
+
+/* Tee shot: 4 equal columns x 2 rows on phones, one row of 7 on wider screens. */
+.tee-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 440px;
+}
 .tee-btn {
-  flex: 1 1 44px;
-  max-width: 76px;
+  min-width: 0;
+  width: 100%;
+  height: 58px;
   min-height: 58px;
-  padding: 6px 4px;
+  padding: 6px 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .tee-short { font-size: 1.05rem; font-weight: 800; line-height: 1.1; }
-.tee-name { font-size: 0.68rem; font-weight: 700; line-height: 1.15; }
+.tee-name { font-size: 0.7rem; font-weight: 700; line-height: 1.15; }
 
-.pair-choices .tap, .quad .tap, .kind-row .tap { flex: 1 1 calc(50% - 8px); }
-.quad, .kind-row { display: flex; flex-wrap: wrap; gap: 8px; }
+/* OB sub-choice: tinted panel tied to the OB tee button. */
+.ob-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  max-width: 440px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--red-bg);
+  border: 1.5px solid var(--line);
+  border: 1.5px solid color-mix(in srgb, #8f1d1d 30%, transparent);
+}
+.ob-btn {
+  min-width: 0;
+  height: 48px;
+  padding: 0 6px;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.quad .tap { flex: 1 1 calc(50% - 8px); }
+.quad { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .stack { display: grid; gap: 8px; }
 .stack .tap { width: 100%; text-align: left; }
@@ -258,6 +347,9 @@ h4 { font-size: 0.98rem; margin-top: 14px; }
   font-weight: 700;
 }
 .readonly { margin-bottom: 8px; }
+.tee-penalty { margin: 0 0 14px; }
+.tee-penalty + h4 { margin: 0 0 4px; }
+.penalty-help { margin-bottom: 12px; }
 .total-line { margin-top: 10px; }
 .total-line strong, .equation { font-variant-numeric: tabular-nums; }
 .gir-note { margin-top: 10px; }
@@ -274,18 +366,47 @@ h4 { font-size: 0.98rem; margin-top: 14px; }
 .penalty {
   border: 1.5px solid var(--line);
   border-radius: 14px;
-  padding: 10px;
-  margin-bottom: 8px;
+  padding: 10px 10px 12px;
+  margin-bottom: 10px;
 }
 .penalty-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
+  min-height: 44px;
+  margin-bottom: 10px;
+  padding-left: 2px;
   font-weight: 800;
+  line-height: 1.2;
 }
 .text-btn { min-height: 44px; padding: 8px 12px; }
+.penalty-top .text-btn { flex: 0 0 auto; }
+
+/* Penalty shot (2nd / 3rd+) and kind grids: equal cells, one line each. */
+.penalty-shot-row,
+.kind-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 10px 8px;
+}
+.kind-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.pen-btn {
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 6px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
 .add-btn, .primary { width: 100%; }
 .primary {
   background: #0c5c34;
@@ -383,6 +504,8 @@ textarea {
 }
 
 @media (min-width: 720px) {
+  .tee-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: 560px; }
+  .ob-panel { max-width: 560px; }
   .holes { grid-template-columns: repeat(9, minmax(0, 1fr)); }
   .setup { grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr); align-items: end; }
 }
@@ -401,4 +524,8 @@ textarea {
   .hole.under { background: #143524; color: #b6f5cf; }
   .status-saved { color: #b6f5cf; }
   .primary, .tap.is-on { color: #fff; }
+  .field select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1.5 1.5 7 7l5.5-5.5' fill='none' stroke='%23d5e4da' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  .ob-panel { border-color: color-mix(in srgb, #ffb4ab 30%, transparent); }
 }
