@@ -128,7 +128,8 @@ function syncScore(hole: HoleDraft): HoleDraft {
 
 /**
  * The one "played" rule used by the top bar, Out/In, the hole strip, the summary,
- * Tiger 5 and the leave-hole check. (The CSV does not use it: it always exports all 18 rows.)
+ * Tiger 5 and the leave-hole check. (The CSV always exports all 18 rows; the only CSV effect is
+ * that a needsAttention() hole exports a blank score, see buildCsv.)
  *
  * A hole is PLAYED when at least one shot to the green is recorded (shotsToGreen >= 1):
  * every hole needs a stroke to reach the green or hole out.
@@ -151,7 +152,8 @@ export function isPlayed(hole: HoleDraft): boolean {
  *
  * Derived only, never stored. Like needsScore() it is flagged in the top bar, the summary and
  * the hole strip, and stops the golfer on the leave-hole check. It stays out of every total,
- * vs par, Out/In and "thru" until fixed. The CSV is NOT affected: it still exports every hole.
+ * vs par, Out/In and "thru" until fixed. The CSV still exports every hole, but a needsAttention
+ * hole exports a BLANK score field (every other column unchanged), see buildCsv.
  */
 export function needsAttention(hole: HoleDraft): boolean {
   if (isPlayed(hole)) return false;
@@ -307,6 +309,11 @@ export function approachMissCsv(par: number, hole: HoleDraft): string {
   return hole.approachMiss;
 }
 
+/**
+ * The one CSV builder: Copy round and the #csv-preview box both use it.
+ * A needsAttention() hole (entries but no shots to green) exports a blank score; every other
+ * column, every played hole (score 0 included) and every fully empty hole export as stored.
+ */
 export function buildCsv(state: RoundState, course: Course): string {
   const rows = state.draft.map((hole, index) => {
     const par = course.pars[index];
@@ -317,7 +324,7 @@ export function buildCsv(state: RoundState, course: Course): string {
       String(course.yards),
       String(index + 1),
       String(par),
-      String(hole.score),
+      needsAttention(hole) ? "" : String(hole.score),
       String(hole.putts),
       String(hole.shotsToGreen),
       String(totalPenalties(hole)),

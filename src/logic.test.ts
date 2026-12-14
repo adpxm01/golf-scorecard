@@ -657,14 +657,111 @@ describe("needs attention (entries but no shots to green)", () => {
     expect(needsAttention(clearHole())).toBe(false);
   });
 
-  it("does not change the CSV for putts-only, penalty-only or tee-only holes", () => {
+  // Owner decision: a flagged half-filled hole exports a BLANK score; nothing else changes.
+  const prefix = (index: number) =>
+    `${DATE},${course.csvName},${course.tees},${course.yards},${index + 1},${course.pars[index]}`;
+  /** The pre-change row rule: score always String(hole.score). */
+  const oldRow = (index: number, hole: HoleDraft) =>
+    [
+      prefix(index),
+      String(hole.score),
+      String(hole.putts),
+      String(hole.shotsToGreen),
+      String(totalPenalties(hole)),
+      hole.tee ?? "",
+      String(hole.chips),
+      String(hole.fringePutts),
+      penaltyDetails(hole),
+      recoveryCsv(hole),
+      approachMissCsv(course.pars[index], hole),
+    ].join(",");
+
+  it("exports a blank score for a putts-only hole (putts 3, no shots to green)", () => {
     const round = emptyRound(DATE);
     round.draft[0] = setCount(emptyHole(), "putts", 3);
-    round.draft[1] = addPenalty(emptyHole());
-    round.draft[2] = setTee(emptyHole(), "F");
+    expect(round.draft[0].score).toBe(3);
+    expect(needsAttention(round.draft[0])).toBe(true);
     const rows = buildCsv(round, course).split("\n");
-    expect(rows[1]).toBe(`${DATE},${course.csvName},${course.tees},${course.yards},1,${course.pars[0]},3,3,0,0,,0,0,,0,`);
-    expect(rows[2].split(",").slice(6, 10)).toEqual(["1", "0", "0", "1"]);
-    expect(rows[3].split(",").slice(6, 11)).toEqual(["0", "0", "0", "0", "F"]);
+    expect(rows[1]).toBe(`${prefix(0)},,3,0,0,,0,0,,0,`);
+    expect(rows[1].split(",")).toHaveLength(16);
+    expect(rows[1].split(",")[6]).toBe("");
+  });
+
+  it("exports a blank score for a penalty-only hole (tee OB or an added penalty)", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = addPenalty(emptyHole());
+    round.draft[1] = setTee(emptyHole(), "OB");
+    const rows = buildCsv(round, course).split("\n");
+    expect(rows[1].split(",")[6]).toBe("");
+    expect(rows[2].split(",")[6]).toBe("");
+    // Every other column is exactly what the old rule wrote.
+    for (const [row, index] of [[rows[1], 0], [rows[2], 1]] as const) {
+      const now = row.split(",");
+      const before = oldRow(index, round.draft[index]).split(",");
+      expect(now).toHaveLength(16);
+      expect([...now.slice(0, 6), ...now.slice(7)]).toEqual([...before.slice(0, 6), ...before.slice(7)]);
+    }
+    expect(rows[1]).toBe(`${prefix(0)},,0,0,1,,0,0,${penaltyDetails(round.draft[0])},0,`);
+    expect(rows[2].split(",")[10]).toBe("OB");
+  });
+
+  it("exports a blank score for a score-only hole (score typed, no shots to green) and keeps it flagged", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = stepScore(emptyHole(), 5);
+    expect(round.draft[0].score).toBe(5);
+    expect(round.draft[0].shotsToGreen).toBe(0);
+    expect(needsAttention(round.draft[0])).toBe(true);
+    const rows = buildCsv(round, course).split("\n");
+    expect(rows[1]).toBe(`${prefix(0)},,0,0,0,,0,0,,0,`);
+  });
+
+  it("keeps every other column of a flagged row unchanged", () => {
+    let hole = setTee(emptyHole(), "L");
+    hole = setCount(hole, "putts", 2);
+    hole = setCount(hole, "chips", 1);
+    hole = setCount(hole, "fringePutts", 1);
+    hole = toggleRecovery(hole, "2nd");
+    hole = addPenalty(hole);
+    expect(needsAttention(hole)).toBe(true);
+    const round = emptyRound(DATE);
+    round.draft[4] = hole;
+    const now = buildCsv(round, course).split("\n")[5].split(",");
+    const before = oldRow(4, hole).split(",");
+    expect(now[6]).toBe("");
+    expect(before[6]).not.toBe("");
+    expect([...now.slice(0, 6), ...now.slice(7)]).toEqual([...before.slice(0, 6), ...before.slice(7)]);
+  });
+
+  it("still exports score 0 for a fully empty hole, and the header is unchanged", () => {
+    const csv = buildCsv(emptyRound(DATE), course);
+    const rows = csv.slice(0, -1).split("\n");
+    expect(rows).toHaveLength(19);
+    expect(rows[0]).toBe(CSV_HEADER);
+    expect(CSV_HEADER).toBe(
+      "date,course,tees,yards,hole,par,score,putts,shots_to_green,penalties,tee_shot,chips,fringe_putts,penalty_details,recovery,approach_miss",
+    );
+    for (let i = 0; i < 18; i += 1) {
+      expect(rows[i + 1]).toBe(`${prefix(i)},0,0,0,0,,0,0,,0,`);
+    }
+  });
+
+  it("exports a fully played 18-hole round exactly as before (score-0 played hole included)", () => {
+    const round = emptyRound(DATE);
+    const tees = ["F", "L", "R", "B", "H", "OB", "-"] as const;
+    for (let i = 0; i < 18; i += 1) {
+      let hole = setTee(emptyHole(), tees[i % tees.length]);
+      hole = setCount(hole, "shotsToGreen", 1 + (i % 4));
+      hole = setCount(hole, "putts", i % 3);
+      if (i % 5 === 0) hole = setCount(hole, "chips", 1);
+      if (i % 6 === 0) hole = addPenalty(hole);
+      if (i % 7 === 0) hole = toggleRecovery(hole, "2nd");
+      if (i % 4 === 3) hole = toggleApproach(hole, "short");
+      round.draft[i] = hole;
+    }
+    round.draft[17] = stepScore(round.draft[17], -round.draft[17].score);
+    expect(round.draft[17].score).toBe(0);
+    expect(round.draft.every((hole) => isPlayed(hole) && !needsAttention(hole))).toBe(true);
+    const expected = `${CSV_HEADER}\n${round.draft.map((hole, i) => oldRow(i, hole)).join("\n")}\n`;
+    expect(buildCsv(round, course)).toBe(expected);
   });
 });
