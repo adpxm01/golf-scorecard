@@ -150,6 +150,18 @@ h1, h2, h3, h4, p { margin: 0; }
   white-space: nowrap;
 }
 
+.needs-note {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--amber-bg);
+  color: var(--red);
+  border: 1.5px solid var(--red);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.needs-warning { margin: 0 0 10px; }
+
 /* Quiet save status. "Saved ✓" fades; errors stay. */
 .status {
   margin: 0 0 0 auto;
@@ -271,12 +283,14 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 }
 .add-btn, .primary, .wide { width: 100%; }
 
-/* ---------- Tee shot: 4 equal columns; "Par 3 / none" fills the last two cells ---------- */
+/* ---------- Tee shot: 7 equal buttons, 4 on top and 3 centred below ---------- */
 .tee-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 8px;
 }
+.tee-grid > .tee-btn { grid-column: span 2; }
+.tee-grid > .tee-btn:nth-child(5) { grid-column: 2 / span 2; }
 .tee-btn {
   min-width: 0;
   width: 100%;
@@ -284,12 +298,13 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   min-height: 52px;
   padding: 0 2px;
   font-size: 15px;
+  line-height: 1.1;
   letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
-.tee-none { grid-column: span 2; }
+/* "Par 3 / none" may wrap to two lines on narrow phones instead of being cut off. */
+.tee-none { white-space: normal; overflow-wrap: break-word; }
 
 /* OB sub-choice: soft red panel tied to the OB tee button. */
 .ob-panel {
@@ -566,19 +581,28 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 }
 .nav-btn { min-height: 56px; font-size: 1.05rem; padding: 8px 6px; white-space: nowrap; }
 
-/* ---------- 18-hole strip ---------- */
-.strip-card { padding: 10px; }
+/* ---------- 18-hole strip: one row of 18 roomy cells that scrolls sideways on its own ---------- */
+.card.strip-card { padding: 4px 0; overflow: hidden; }
 .strip {
-  display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 5px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding: 0 10px;
+  padding: 6px 10px; /* room for the current-hole ring */
+  scrollbar-width: thin;
 }
 .hole {
   -webkit-appearance: none;
   appearance: none;
   position: relative;
-  min-width: 0;
-  min-height: 50px;
+  flex: 0 0 48px;
+  width: 48px;
+  min-width: 48px;
+  min-height: 52px;
   margin: 0;
   padding: 3px 0 4px;
   border: 1.5px solid var(--edge);
@@ -589,8 +613,11 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  scroll-snap-align: start;
   touch-action: manipulation;
 }
+/* A little extra space between the front and back nine. */
+.hole.back-nine { margin-left: 8px; }
 .hole .hn { align-self: flex-start; padding-left: 4px; font-size: 0.7rem; font-weight: 700; line-height: 1.1; }
 .hole .hs {
   font-size: 1.1rem;
@@ -602,14 +629,27 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .hole .tick {
   position: absolute;
   top: 3px;
-  right: 3px;
-  font-size: 0.6rem;
+  right: 4px;
+  font-size: 0.65rem;
   font-weight: 800;
   line-height: 1;
+}
+.hole .tick-needs {
+  top: 2px;
+  right: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--red);
+  color: var(--card);
+  font-size: 0.7rem;
+  line-height: 15px;
+  text-align: center;
 }
 .hole.tone-good { background: var(--good-bg); color: var(--good-ink); border-color: var(--good-ink); }
 .hole.tone-bogey { background: var(--bogey-bg); color: var(--bogey-ink); border-color: var(--bogey-ink); }
 .hole.tone-double { background: var(--double-bg); color: var(--double-ink); border-color: var(--double-ink); }
+.hole.tone-needs { background: var(--amber-bg); color: var(--red); border: 2.5px dashed var(--red); }
 .hole.tone-empty .hn { color: var(--muted); }
 .hole.is-current { box-shadow: 0 0 0 2.5px var(--card), 0 0 0 5px var(--ink); z-index: 1; }
 
@@ -662,6 +702,48 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   background-size: 14px 9px;
 }
 .field select::-ms-expand { display: none; }
+
+/* Course: the full name shows as a wrapping label; the native select sits invisibly over it,
+   so tapping anywhere opens the normal picker (WebKit and Chromium alike). */
+.select-box {
+  position: relative;
+  display: block;
+  min-height: 48px;
+  width: 100%;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 16px;
+  border: 1.5px solid var(--edge);
+  border-radius: 12px;
+  background-color: var(--card);
+  color: var(--ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1.5 1.5 7 7l5.5-5.5' fill='none' stroke='%2324382c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 14px 9px;
+}
+.select-text {
+  display: block;
+  padding: 12px 40px 12px 12px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+}
+.field .select-box select {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  background: transparent;
+  font-size: 16px;
+}
+.select-box:focus-within { outline: 3px solid var(--green); outline-offset: 2px; }
 
 /* Friendly date label with the native date input stretched invisibly over it. */
 .date-box {
@@ -824,8 +906,6 @@ textarea {
   .topbar-title { font-size: 1.15rem; }
   .wrap { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
   .card { padding: 12px; }
-  .strip-card { padding: 8px; }
-  .strip { gap: 4px; }
   .tee-grid { gap: 6px; }
   .tee-btn { font-size: 14px; letter-spacing: -0.02em; }
   .step-btn { width: 50px; height: 50px; min-height: 50px; flex-basis: 50px; }
@@ -848,7 +928,7 @@ textarea {
     border-color: color-mix(in srgb, #ffb4ab 30%, transparent);
   }
   .gir-btn.is-on .gir-n { background: #fff; color: #0c5c34; }
-  .field select, .date-box {
+  .field select, .date-box, .select-box {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1.5 1.5 7 7l5.5-5.5' fill='none' stroke='%23d5e4da' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
 }

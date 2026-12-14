@@ -15,7 +15,9 @@ import {
   formatVsPar,
   formulaScore,
   girState,
+  isPlayed,
   mismatchMessage,
+  needsScore,
   normalizeHole,
   penaltyDetails,
   recoveryCsv,
@@ -129,15 +131,30 @@ describe("penalty strokes", () => {
     }
   });
 
-  it("keeps an OB re-tee choice until the golfer leaves OB and comes back", () => {
+  it("remembers the OB re-tee choice when the golfer leaves OB and comes back", () => {
     let hole = setTee(emptyHole(), "OB");
+    expect(hole.teeObMode).toBe("OB-drop");
     hole = setTeeObMode(hole, "OB-retee");
     hole = setTee(hole, "OB");
     expect(hole.teeObMode).toBe("OB-retee");
     hole = setTee(hole, "F");
+    expect(totalPenalties(hole)).toBe(0);
     hole = setTee(hole, "OB");
-    expect(hole.teeObMode).toBe("OB-drop");
-    expect(totalPenalties(hole)).toBe(2);
+    expect(hole.teeObMode).toBe("OB-retee");
+    expect(totalPenalties(hole)).toBe(1);
+  });
+
+  it("a remembered OB mode on a non-OB hole changes neither the score nor the CSV", () => {
+    const base = setCount(setCount(setTee(emptyHole(), "F"), "shotsToGreen", 3), "putts", 2);
+    const remembered = setTee(setTeeObMode(setTee(base, "OB"), "OB-retee"), "F");
+    expect(remembered.teeObMode).toBe("OB-retee");
+    expect(remembered.score).toBe(base.score);
+    expect(penaltyDetails(remembered)).toBe("");
+    const a = emptyRound(DATE);
+    const b = emptyRound(DATE);
+    a.draft[0] = base;
+    b.draft[0] = remembered;
+    expect(buildCsv(b, course)).toBe(buildCsv(a, course));
   });
 
   it("adds non-tee penalties and totals them with the tee penalty", () => {
@@ -371,6 +388,78 @@ describe("round summary and Tiger 5", () => {
     round.draft[0] = played({ shotsToGreen: 2, chips: 2, putts: 1 });
     expect(summarize(round, course).upAndDowns).toBe(0);
     expect(summarize(round, course).twoChipHoles).toBe(0);
+  });
+});
+
+describe("played rule", () => {
+  it("needs at least one shot to green; putts, penalties or a tee choice alone do not count", () => {
+    expect(isPlayed(emptyHole())).toBe(false);
+    const puttsOnly = setCount(emptyHole(), "putts", 2);
+    expect(puttsOnly.score).toBe(2);
+    expect(isPlayed(puttsOnly)).toBe(false);
+    expect(isPlayed(addPenalty(emptyHole()))).toBe(false);
+    for (const tee of ["F", "L", "R", "B", "H", "OB", "-"] as const) {
+      expect(isPlayed(setTee(emptyHole(), tee))).toBe(false);
+    }
+    expect(isPlayed(toggleRecovery(emptyHole(), "2nd"))).toBe(false);
+    expect(isPlayed(setCount(emptyHole(), "chips", 1))).toBe(false);
+    expect(isPlayed(setCount(emptyHole(), "shotsToGreen", 1))).toBe(true);
+  });
+
+  it("keeps a score typed in by hand, even with no shots", () => {
+    expect(isPlayed(stepScore(emptyHole(), 5))).toBe(true);
+    // Typed down to 0 again: nothing left to count.
+    expect(isPlayed(stepScore(stepScore(emptyHole(), 5), -5))).toBe(false);
+  });
+
+  it("still counts a played hole lowered to score 0, and flags it", () => {
+    let hole = setCount(setCount(setTee(emptyHole(), "F"), "shotsToGreen", 2), "putts", 2);
+    expect(needsScore(hole)).toBe(false);
+    hole = stepScore(hole, -4);
+    expect(hole.score).toBe(0);
+    expect(isPlayed(hole)).toBe(true);
+    expect(needsScore(hole)).toBe(true);
+    expect(needsScore(emptyHole())).toBe(false);
+  });
+});
+
+describe("summary counts played holes only", () => {
+  it("ignores half-filled holes in every stat and Tiger 5", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = played({ tee: "F", shotsToGreen: 2, putts: 2 });
+    round.draft[1] = played({ putts: 3, chips: 2 }); // putts and chips only
+    round.draft[2] = played({ tee: "OB", recovery: ["2nd"] }); // tee + punch-out only
+    round.draft[3] = played({ penalties: [{ shot: "2nd", kind: "hazard" }], fringePutts: 1 });
+    const summary = summarize(round, course);
+    expect(summary.holesEntered).toBe(1);
+    expect(summary.score).toBe(4);
+    expect(summary.out).toBe(4);
+    expect(summary.putts).toBe(2);
+    expect(summary.threePutts).toBe(0);
+    expect(summary.chips).toBe(0);
+    expect(summary.fringePutts).toBe(0);
+    expect(summary.punchOuts).toBe(0);
+    expect(summary.penaltyStrokes).toBe(0);
+    expect(summary.teePenaltyStrokes).toBe(0);
+    expect(summary.fairwaysPossible).toBe(1);
+    expect(summary.girPossible).toBe(1);
+    expect(summary.twoChipHoles).toBe(0);
+    expect(summary.doubles).toBe(0);
+    expect(summary.needsScore).toBe(0);
+  });
+
+  it("counts a score-0 played hole, adds its 0 and reports it as needing a score", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = played({ tee: "F", shotsToGreen: 2, putts: 2 });
+    round.draft[1] = stepScore(played({ tee: "F", shotsToGreen: 2, putts: 2 }), -4);
+    const summary = summarize(round, course);
+    expect(summary.holesEntered).toBe(2);
+    expect(summary.needsScore).toBe(1);
+    expect(summary.score).toBe(4);
+    expect(summary.parPlayed).toBe(8);
+    expect(summary.fairwaysHit).toBe(2);
+    // The CSV still writes exactly what is stored.
+    expect(buildCsv(round, course).split("\n")[2]).toBe("2026-12-12,Pinewoods G&CC Baguio,blue,5557,2,4,0,2,2,0,F,0,0,,0,");
   });
 });
 

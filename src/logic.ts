@@ -126,8 +126,25 @@ function syncScore(hole: HoleDraft): HoleDraft {
   return hole;
 }
 
-export function isEntered(hole: HoleDraft): boolean {
-  return hole.score > 0;
+/**
+ * The one "played" rule used by the top bar, Out/In, the hole strip, the summary,
+ * Tiger 5 and the Next-hole check. (The CSV does not use it: it always exports all 18 rows.)
+ *
+ * A hole is PLAYED when
+ *  - at least one shot to the green is recorded (shotsToGreen >= 1): every hole needs a stroke
+ *    to reach the green or hole out, so penalties, putts or a tee choice alone do not count; or
+ *  - the golfer typed a score in by hand (scoreManual and score > 0), so a score-only entry is
+ *    never dropped.
+ *
+ * A played hole whose score is 0 still counts as played; it is flagged by needsScore().
+ */
+export function isPlayed(hole: HoleDraft): boolean {
+  return hole.shotsToGreen >= 1 || (hole.scoreManual && hole.score > 0);
+}
+
+/** A played hole with no score yet (score lowered to 0). Counted, but flagged everywhere. */
+export function needsScore(hole: HoleDraft): boolean {
+  return isPlayed(hole) && hole.score <= 0;
 }
 
 /** GIR needs a real shot or penalty. A blank hole is not a green in regulation. */
@@ -161,14 +178,12 @@ export function mismatchMessage(hole: HoleDraft): string | null {
   return `Score is ${hole.score}, but shots to green + penalties + putts = ${expected}.`;
 }
 
+/**
+ * teeObMode is left alone when the tee changes, so going back to OB brings back the last
+ * OB choice (drop or re-tee). It is only read when tee === "OB" (teePenalty, penaltyDetails,
+ * hasRehit), so a remembered mode on a non-OB hole never changes the score or the CSV.
+ */
 export function setTee(hole: HoleDraft, tee: TeeShot): HoleDraft {
-  if (tee === "OB") {
-    return syncScore({
-      ...hole,
-      tee,
-      teeObMode: hole.tee === "OB" ? hole.teeObMode : "OB-drop",
-    });
-  }
   return syncScore({ ...hole, tee });
 }
 
@@ -274,7 +289,10 @@ export function buildCsv(state: RoundState, course: Course): string {
 }
 
 export interface Summary {
+  /** Played holes (see isPlayed). */
   holesEntered: number;
+  /** Played holes that still have score 0 (see needsScore). Their 0 is in the totals. */
+  needsScore: number;
   score: number;
   parPlayed: number;
   vsPar: number;
@@ -303,6 +321,7 @@ export interface Summary {
 export function summarize(state: RoundState, course: Course): Summary {
   const summary: Summary = {
     holesEntered: 0,
+    needsScore: 0,
     score: 0,
     parPlayed: 0,
     vsPar: 0,
@@ -328,7 +347,9 @@ export function summarize(state: RoundState, course: Course): Summary {
     bogeysOnPar5: 0,
   };
 
+  // Every stat counts played holes only (see isPlayed); half-filled holes stay out.
   state.draft.forEach((hole, index) => {
+    if (!isPlayed(hole)) return;
     const par = course.pars[index] ?? 4;
     if (index < 9) summary.out += hole.score;
     else summary.inn += hole.score;
@@ -345,8 +366,7 @@ export function summarize(state: RoundState, course: Course): Summary {
       else summary.punchAfterSecond += 1;
     }
 
-    if (!isEntered(hole)) return;
-
+    if (needsScore(hole)) summary.needsScore += 1;
     summary.holesEntered += 1;
     summary.score += hole.score;
     summary.parPlayed += par;

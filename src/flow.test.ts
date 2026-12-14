@@ -5,18 +5,24 @@ import {
   formatToPar,
   friendlyDate,
   girShots,
+  girButtonOn,
   hasDetailData,
   holeTone,
+  needsScoreText,
   nextHoleMismatch,
+  nineLabels,
   nineTotals,
   obModeLabel,
+  scoreEquation,
   scoreToPar,
+  shouldCheckBeforeLeaving,
 } from "./flow";
 import {
   addPenalty,
   emptyHole,
   emptyRound,
   LIMITS,
+  setPenaltyKind,
   setCount,
   setTee,
   setTeeObMode,
@@ -42,13 +48,13 @@ describe("score vs par so far", () => {
     expect(formatToPar(-2)).not.toContain("-");
   });
 
-  it("counts only entered holes for both the total and thru", () => {
+  it("counts only played holes for both the total and thru", () => {
     const round = emptyRound("2026-12-14");
-    expect(scoreToPar(round, course)).toEqual({ diff: 0, thru: 0, label: "E thru 0" });
+    expect(scoreToPar(round, course)).toEqual({ diff: 0, thru: 0, needsScore: 0, label: "E thru 0" });
     round.draft[0] = scored(3, 2); // par 4, score 5
     round.draft[2] = scored(2, 2); // par 4, score 4
     round.draft[5] = scored(1, 1); // par 3, score 2
-    expect(scoreToPar(round, course)).toEqual({ diff: 0, thru: 3, label: "E thru 3" });
+    expect(scoreToPar(round, course)).toEqual({ diff: 0, thru: 3, needsScore: 0, label: "E thru 3" });
     round.draft[6] = scored(4, 3); // par 5, score 7
     expect(scoreToPar(round, course).label).toBe("+2 thru 4");
     round.draft[6] = scored(2, 1); // par 5, score 3
@@ -56,7 +62,45 @@ describe("score vs par so far", () => {
   });
 });
 
+describe("half-filled and score-0 holes in the top bar", () => {
+  it("does not count putts, a penalty or a tee shot alone as played", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[1] = setCount(emptyHole(), "putts", 2); // QA: was "−2 thru 1"
+    round.draft[2] = addPenalty(emptyHole()); // QA: was "−3 thru 1"
+    round.draft[3] = setTee(emptyHole(), "H");
+    round.draft[4] = setTee(emptyHole(), "OB");
+    expect(scoreToPar(round, course).label).toBe("E thru 0");
+    expect(holeTone(round.draft[1], 4)).toBe("empty");
+  });
+
+  it("keeps a played hole lowered to 0 in thru and flags it", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = scored(2, 2);
+    round.draft[1] = stepScore(scored(2, 2), -4);
+    const toPar = scoreToPar(round, course);
+    expect(toPar.thru).toBe(2);
+    expect(toPar.needsScore).toBe(1);
+    expect(toPar.diff).toBe(0 + (0 - 4));
+    expect(holeTone(round.draft[1], 4)).toBe("needs");
+    expect(needsScoreText(1)).toBe("1 hole needs a score");
+    expect(needsScoreText(2)).toBe("2 holes need a score");
+  });
+});
+
 describe("Out and In totals", () => {
+  it("uses the same label for the top bar and the summary", () => {
+    const round = emptyRound("2026-12-14");
+    expect(nineLabels(round)).toEqual([]);
+    for (let i = 0; i < 4; i += 1) round.draft[i] = scored(3, 2);
+    round.draft[6] = setCount(emptyHole(), "putts", 2); // not played
+    expect(nineLabels(round)).toEqual(["Out — (4 of 9)"]);
+    for (let i = 4; i < 9; i += 1) round.draft[i] = scored(3, 2);
+    round.draft[12] = scored(3, 2);
+    expect(nineLabels(round)).toEqual(["Out 45", "In — (1 of 9)"]);
+    for (let i = 9; i < 18; i += 1) round.draft[i] = scored(2, 2);
+    expect(nineLabels(round)).toEqual(["Out 45", "In 36"]);
+  });
+
   it("shows each nine only once all nine holes are entered", () => {
     const round = emptyRound("2026-12-14");
     expect(nineTotals(round)).toEqual({ out: null, inn: null });
@@ -73,6 +117,25 @@ describe("Next-hole mismatch check", () => {
   it("ignores empty holes and holes whose score follows the formula", () => {
     expect(nextHoleMismatch(emptyHole())).toBeNull();
     expect(nextHoleMismatch(scored(3, 2))).toBeNull();
+  });
+
+  it("fires for a played hole lowered to score 0", () => {
+    const zero = stepScore(scored(2, 2), -4);
+    expect(nextHoleMismatch(zero)).toEqual({ score: 0, calculated: 4 });
+  });
+
+  it("runs before Next, Previous, a strip cell or Finish, but not when staying put", () => {
+    const round = emptyRound("2026-12-14");
+    round.current = 3;
+    round.draft[3] = stepScore(scored(3, 2), 1);
+    const expected = { score: 6, calculated: 5 };
+    expect(shouldCheckBeforeLeaving(round, 4)).toEqual(expected); // Next
+    expect(shouldCheckBeforeLeaving(round, 2)).toEqual(expected); // Previous
+    expect(shouldCheckBeforeLeaving(round, 15)).toEqual(expected); // strip cell
+    expect(shouldCheckBeforeLeaving(round, "finish")).toEqual(expected);
+    expect(shouldCheckBeforeLeaving(round, 3)).toBeNull();
+    round.draft[3] = useCalculatedScore(round.draft[3]);
+    expect(shouldCheckBeforeLeaving(round, 4)).toBeNull();
   });
 
   it("flags a manual score that disagrees with shots + penalties + putts", () => {
@@ -97,6 +160,28 @@ describe("GIR quick tap", () => {
     const hole = setCount(setCount(emptyHole(), "shotsToGreen", girShots(4)), "putts", 2);
     expect(hole.score).toBe(4);
     expect(hole.scoreManual).toBe(false);
+  });
+});
+
+describe("score equation", () => {
+  it("uses singular and plural correctly", () => {
+    expect(scoreEquation(addPenalty(scored(1, 1)))).toBe("1 shot + 1 penalty + 1 putt = 3");
+    expect(scoreEquation(scored(3, 2))).toBe("3 shots + 0 penalties + 2 putts = 5");
+    expect(scoreEquation(emptyHole())).toBe("0 shots + 0 penalties + 0 putts = 0");
+    const two = setPenaltyKind(addPenalty(scored(1, 0)), 0, "OB-drop");
+    expect(scoreEquation(two)).toBe("1 shot + 2 penalties + 0 putts = 3");
+  });
+});
+
+describe("GIR button highlight", () => {
+  it("lights only for a real green in regulation", () => {
+    expect(girButtonOn(4, emptyHole())).toBe(false);
+    expect(girButtonOn(4, scored(2, 2))).toBe(true);
+    // QA: OB tee with shots to green = par − 2 is not a GIR.
+    const ob = setCount(setTee(emptyHole(), "OB"), "shotsToGreen", girShots(4));
+    expect(girButtonOn(4, ob)).toBe(false);
+    expect(girButtonOn(4, setCount(setTee(emptyHole(), "H"), "shotsToGreen", 2))).toBe(false);
+    expect(girButtonOn(4, scored(3, 2))).toBe(false);
   });
 });
 

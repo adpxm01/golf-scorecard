@@ -20,7 +20,7 @@ import {
   useCalculatedScore,
 } from "./logic";
 import { courseById } from "./courses";
-import { girShots, nextHoleMismatch } from "./flow";
+import { girShots, shouldCheckBeforeLeaving } from "./flow";
 import type { ApproachMiss, CountField, OtherShot, PenaltyKind, RecoveryShot, RoundState, TeeObMode, TeeShot } from "./types";
 
 const root = document.querySelector<HTMLElement>("#app");
@@ -54,9 +54,26 @@ function paint(): void {
   const y = window.scrollY;
   const active = document.activeElement;
   const focusId = active instanceof HTMLInputElement || active instanceof HTMLSelectElement ? active.id : "";
+  const stripX = document.getElementById("hole-strip")?.scrollLeft ?? 0;
   app.innerHTML = renderApp({ state, status, resetArmed, copyFlash, view, detailOpen, helpOpen, pendingMove, exportOpen });
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+  keepCurrentHoleInStrip(stripX);
   window.scrollTo(0, y);
+}
+
+/* The 18-hole strip scrolls sideways on its own. Keep the golfer's scroll position across
+   repaints, and bring the current hole into view when it is off screen. */
+function keepCurrentHoleInStrip(previousX: number): void {
+  const strip = document.getElementById("hole-strip");
+  const cell = document.getElementById(`hole-${state.current}`);
+  if (!strip || !cell) return;
+  strip.scrollLeft = previousX;
+  const left = cell.offsetLeft - strip.offsetLeft;
+  const right = left + cell.offsetWidth;
+  const pad = 12;
+  if (left - pad < strip.scrollLeft || right + pad > strip.scrollLeft + strip.clientWidth) {
+    strip.scrollLeft = left - (strip.clientWidth - cell.offsetWidth) / 2;
+  }
 }
 
 function commit(nextStatus: string): void {
@@ -135,14 +152,14 @@ function showView(next: View): void {
   window.scrollTo(0, 0);
 }
 
-function finishMove(move: PendingMove): void {
+function finishMove(move: Exclude<PendingMove, null>): void {
   if (move === "finish") showView("summary");
-  else goTo(state.current + 1);
+  else goTo(move);
 }
 
-/** Next / Finish: stop on a hole whose manual score disagrees with the formula. */
+/** Next, Previous, a strip cell or Finish: stop on a hole whose score disagrees with the formula. */
 function requestMove(move: Exclude<PendingMove, null>): void {
-  if (nextHoleMismatch(state.draft[state.current])) {
+  if (shouldCheckBeforeLeaving(state, move)) {
     pendingMove = move;
     paint();
     document.querySelector<HTMLElement>(".check-panel .primary")?.focus({ preventScroll: true });
@@ -238,12 +255,12 @@ app.addEventListener("click", (event) => {
   if (action === "use-calculated-next") {
     pendingMove = null;
     updateCurrent(useCalculatedScore(hole));
-    finishMove(move ?? "next");
+    finishMove(move ?? state.current + 1);
     return;
   }
   if (action === "keep-score") {
     pendingMove = null;
-    finishMove(move ?? "next");
+    finishMove(move ?? state.current + 1);
     return;
   }
   if (action === "finish") {
@@ -260,16 +277,18 @@ app.addEventListener("click", (event) => {
   }
 
   if (action === "hole") {
-    goTo(Number(control.dataset.index));
+    const index = Number(control.dataset.index);
+    if (Number.isInteger(index)) requestMove(clamp(index, 0, 17));
     return;
   }
   if (action === "prev") {
-    goTo(state.current - 1);
+    if (state.current <= 0) return;
+    requestMove(state.current - 1);
     return;
   }
   if (action === "next") {
     if (state.current >= 17) return;
-    requestMove("next");
+    requestMove(state.current + 1);
     return;
   }
   if (action === "tee" && TEE_SHOTS.has(control.dataset.value as TeeShot)) {
