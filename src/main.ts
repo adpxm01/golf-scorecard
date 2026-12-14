@@ -1,5 +1,5 @@
 import "./styles.css";
-import { renderApp } from "./render";
+import { renderApp, type PendingMove, type View } from "./render";
 import { clearState, loadState, saveState } from "./storage";
 import {
   addPenalty,
@@ -7,6 +7,7 @@ import {
   clamp,
   emptyRound,
   removePenalty,
+  setCount,
   setPenaltyKind,
   setPenaltyShot,
   setTee,
@@ -19,6 +20,7 @@ import {
   useCalculatedScore,
 } from "./logic";
 import { courseById } from "./courses";
+import { girShots, nextHoleMismatch } from "./flow";
 import type { ApproachMiss, CountField, OtherShot, PenaltyKind, RecoveryShot, RoundState, TeeObMode, TeeShot } from "./types";
 
 const root = document.querySelector<HTMLElement>("#app");
@@ -34,6 +36,14 @@ let resetTimer = 0;
 let copyTimer = 0;
 let copyFlash: "round" | "preview" | null = null;
 let shouldPersist = false;
+let statusTimer = 0;
+
+/* UI-only state. Kept in memory on purpose: never written to the round JSON or any other storage key. */
+let view: View = "holes";
+let detailOpen = false;
+let helpOpen: string | null = null;
+let pendingMove: PendingMove = null;
+let exportOpen = false;
 
 const saved = loadState();
 let state: RoundState = saved ?? emptyRound(todayLocal());
@@ -44,7 +54,7 @@ function paint(): void {
   const y = window.scrollY;
   const active = document.activeElement;
   const focusId = active instanceof HTMLInputElement || active instanceof HTMLSelectElement ? active.id : "";
-  app.innerHTML = renderApp({ state, status, resetArmed, copyFlash });
+  app.innerHTML = renderApp({ state, status, resetArmed, copyFlash, view, detailOpen, helpOpen, pendingMove, exportOpen });
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   window.scrollTo(0, y);
 }
@@ -52,7 +62,25 @@ function paint(): void {
 function commit(nextStatus: string): void {
   shouldPersist = true;
   status = saveState(state) ? nextStatus : "Couldn't save on this phone";
+  scheduleQuietStatus();
   paint();
+}
+
+/* "Saved ✓" fades out in CSS after ~1.5s; drop it afterwards so later repaints don't flash it again.
+   Errors are never cleared here: they stay visible until the next successful save. */
+function scheduleQuietStatus(): void {
+  window.clearTimeout(statusTimer);
+  if (status !== "Saved" && status !== "Form cleared") return;
+  const shown = status;
+  statusTimer = window.setTimeout(() => {
+    if (status === shown) status = "";
+  }, 1700);
+}
+
+function resetHoleUi(): void {
+  detailOpen = false;
+  helpOpen = null;
+  pendingMove = null;
 }
 
 function updateCurrent(next: RoundState["draft"][number]): void {
@@ -80,14 +108,48 @@ function wipe(): void {
   shouldPersist = false;
   clearState();
   status = "Form cleared";
+  view = "holes";
+  resetHoleUi();
+  scheduleQuietStatus();
   paint();
+  window.scrollTo(0, 0);
 }
 
 function goTo(index: number): void {
   const next = clamp(index, 0, 17);
-  if (next === state.current) return;
+  pendingMove = null;
+  if (next === state.current) {
+    paint();
+    return;
+  }
+  resetHoleUi();
   state = { ...state, current: next };
   commit("Saved");
+  window.scrollTo(0, 0);
+}
+
+function showView(next: View): void {
+  view = next;
+  pendingMove = null;
+  paint();
+  window.scrollTo(0, 0);
+}
+
+function finishMove(move: PendingMove): void {
+  if (move === "finish") showView("summary");
+  else goTo(state.current + 1);
+}
+
+/** Next / Finish: stop on a hole whose manual score disagrees with the formula. */
+function requestMove(move: Exclude<PendingMove, null>): void {
+  if (nextHoleMismatch(state.draft[state.current])) {
+    pendingMove = move;
+    paint();
+    document.querySelector<HTMLElement>(".check-panel .primary")?.focus({ preventScroll: true });
+    document.querySelector(".check-panel")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  finishMove(move);
 }
 
 async function copyRound(which: "round" | "preview"): Promise<void> {
@@ -95,6 +157,7 @@ async function copyRound(which: "round" | "preview"): Promise<void> {
   const ok = await copyText(csv);
   if (!ok) {
     status = "Select the round text and copy it";
+    exportOpen = true;
     paint();
     const preview = document.getElementById("csv-preview");
     if (preview instanceof HTMLTextAreaElement) {
@@ -147,6 +210,54 @@ app.addEventListener("click", (event) => {
   if (!control) return;
   const action = control.dataset.action;
   const hole = state.draft[state.current];
+  const par = courseById(state.courseId).pars[state.current] ?? 4;
+
+  /* The Next-hole check only lasts until the golfer does something else. */
+  const move = pendingMove;
+  if (action !== "use-calculated-next" && action !== "keep-score") pendingMove = null;
+
+  if (action === "more-detail") {
+    if (control.getAttribute("aria-disabled") === "true") {
+      paint();
+      return;
+    }
+    detailOpen = !detailOpen;
+    paint();
+    return;
+  }
+  if (action === "help") {
+    const key = control.dataset.help ?? null;
+    helpOpen = helpOpen === key ? null : key;
+    paint();
+    return;
+  }
+  if (action === "gir") {
+    updateCurrent(setCount(hole, "shotsToGreen", girShots(par)));
+    return;
+  }
+  if (action === "use-calculated-next") {
+    pendingMove = null;
+    updateCurrent(useCalculatedScore(hole));
+    finishMove(move ?? "next");
+    return;
+  }
+  if (action === "keep-score") {
+    pendingMove = null;
+    finishMove(move ?? "next");
+    return;
+  }
+  if (action === "finish") {
+    requestMove("finish");
+    return;
+  }
+  if (action === "summary") {
+    showView("summary");
+    return;
+  }
+  if (action === "back-to-holes") {
+    showView("holes");
+    return;
+  }
 
   if (action === "hole") {
     goTo(Number(control.dataset.index));
@@ -157,7 +268,8 @@ app.addEventListener("click", (event) => {
     return;
   }
   if (action === "next") {
-    goTo(state.current + 1);
+    if (state.current >= 17) return;
+    requestMove("next");
     return;
   }
   if (action === "tee" && TEE_SHOTS.has(control.dataset.value as TeeShot)) {
@@ -231,6 +343,30 @@ app.addEventListener("click", (event) => {
   if (action === "copy") {
     const which = control.dataset.which === "preview" ? "preview" : "round";
     void copyRound(which);
+  }
+});
+
+/* Remember the CSV <details> state across repaints (toggle does not bubble, so capture it). */
+app.addEventListener(
+  "toggle",
+  (event) => {
+    const target = event.target;
+    if (target instanceof HTMLDetailsElement && target.classList.contains("export")) exportOpen = target.open;
+  },
+  true,
+);
+
+/* The date input sits invisibly over the friendly label. Safari opens its picker on tap;
+   desktop browsers need showPicker() so a click anywhere on the box opens the calendar. */
+app.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || target.type !== "date") return;
+  const picker = (target as HTMLInputElement & { showPicker?: () => void }).showPicker;
+  if (typeof picker !== "function") return;
+  try {
+    picker.call(target);
+  } catch {
+    /* Not allowed here (e.g. already open). The native control still works. */
   }
 });
 
