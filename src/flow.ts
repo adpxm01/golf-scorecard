@@ -1,6 +1,6 @@
 /**
  * Pure helpers for the round flow UI: top bar, hole strip, Next-hole check,
- * quick-tap GIR, More detail, and the friendly date label.
+ * quick-tap GIR, which optional rows show, and the friendly date label.
  * Nothing here changes stored data or the CSV.
  */
 import {
@@ -12,7 +12,7 @@ import {
   LIMITS,
   needsAttention,
   needsScore,
-  showApproachMiss,
+  roundHasEntries,
   teePenalty,
   totalPenalties,
 } from "./logic";
@@ -223,20 +223,22 @@ export function holeTone(hole: HoleDraft, par: number): HoleTone {
   return "double";
 }
 
-/** True when the hole has anything entered that lives behind More detail. */
-export function hasDetailData(par: number, hole: HoleDraft): boolean {
-  return (
-    hole.penalties.length > 0 ||
-    hole.recovery.length > 0 ||
-    hole.chips > 0 ||
-    hole.fringePutts > 0 ||
-    (hole.approachMiss !== null && showApproachMiss(par, hole))
-  );
+/**
+ * Punch-out / recovery row: shown after a missed tee shot (Left, Right, Bunker, Hazard, OB) or when
+ * the hole has any penalty. Once it has data it stays visible.
+ */
+export function showRecovery(hole: HoleDraft): boolean {
+  if (hole.recovery.length > 0) return true;
+  if (hole.tee === "L" || hole.tee === "R" || hole.tee === "B" || hole.tee === "H" || hole.tee === "OB") return true;
+  return totalPenalties(hole) > 0;
 }
 
-/** More detail is forced open for a hazard or OB tee shot, or when detail data exists. */
-export function detailForcedOpen(par: number, hole: HoleDraft): boolean {
-  return hole.tee === "H" || hole.tee === "OB" || hasDetailData(par, hole);
+/**
+ * Open straight into the saved round when it is today's round (Manila date) and has entries;
+ * otherwise open on the start screen, which offers "Resume round" for any saved round.
+ */
+export function openOnRound(saved: RoundState | null, today: string): boolean {
+  return saved !== null && saved.date === today && roundHasEntries(saved);
 }
 
 /** "OB drop +2" / "Re-tee +1", straight from the tee penalty math. */

@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { COURSES } from "./courses";
 import {
-  detailForcedOpen,
   formatToPar,
   friendlyDate,
   girShots,
   girButtonOn,
-  hasDetailData,
   holeTone,
   needsScoreNote,
   needsScoreText,
@@ -19,7 +17,9 @@ import {
   nineLabels,
   nineTotals,
   obModeLabel,
+  openOnRound,
   scoreEquation,
+  showRecovery,
   scoreToPar,
   shouldCheckBeforeLeaving,
 } from "./flow";
@@ -34,7 +34,6 @@ import {
   setTeeObMode,
   stepScore,
   teePenalty,
-  toggleApproach,
   toggleRecovery,
   useCalculatedScore,
 } from "./logic";
@@ -227,19 +226,23 @@ describe("hole tone for the strip", () => {
   });
 });
 
-describe("More detail", () => {
-  it("opens for hazard or OB tee shots and for any detail data", () => {
-    expect(detailForcedOpen(4, emptyHole())).toBe(false);
-    expect(detailForcedOpen(4, setTee(emptyHole(), "F"))).toBe(false);
-    expect(detailForcedOpen(4, setTee(emptyHole(), "H"))).toBe(true);
-    expect(detailForcedOpen(4, setTee(emptyHole(), "OB"))).toBe(true);
-    expect(hasDetailData(4, addPenalty(emptyHole()))).toBe(true);
-    expect(hasDetailData(4, toggleRecovery(emptyHole(), "2nd"))).toBe(true);
-    expect(hasDetailData(4, setCount(emptyHole(), "chips", 1))).toBe(true);
-    expect(hasDetailData(4, setCount(emptyHole(), "fringePutts", 1))).toBe(true);
-    const missed = toggleApproach(setCount(emptyHole(), "shotsToGreen", 4), "short");
-    expect(hasDetailData(4, missed)).toBe(true);
-    expect(hasDetailData(4, scored(2, 2))).toBe(false);
+describe("optional rows on the hole screen", () => {
+  it("shows punch-out after a missed tee shot or any penalty, and keeps it once used", () => {
+    expect(showRecovery(emptyHole())).toBe(false);
+    expect(showRecovery(setTee(emptyHole(), "F"))).toBe(false);
+    expect(showRecovery(setTee(emptyHole(), "-"))).toBe(false);
+    for (const tee of ["L", "R", "B", "H", "OB"] as const) expect(showRecovery(setTee(emptyHole(), tee))).toBe(true);
+    expect(showRecovery(addPenalty(setTee(emptyHole(), "F")))).toBe(true);
+    expect(showRecovery(toggleRecovery(setTee(emptyHole(), "F"), "2nd"))).toBe(true);
+  });
+
+  it("opens straight into today's round only when it has entries", () => {
+    const round = emptyRound("2026-12-15");
+    expect(openOnRound(null, "2026-12-15")).toBe(false);
+    expect(openOnRound(round, "2026-12-15")).toBe(false);
+    round.draft[0] = scored(2, 2);
+    expect(openOnRound(round, "2026-12-15")).toBe(true);
+    expect(openOnRound(round, "2026-12-16")).toBe(false);
   });
 
   it("labels the OB choices from the tee penalty math", () => {

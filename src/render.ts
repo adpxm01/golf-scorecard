@@ -1,13 +1,11 @@
-import { courseById, COURSES } from "./courses";
+import { COURSES, CUSTOM_CHOICE, parTotal, teeNameOf, type CourseForm, type SetupErrors } from "./courses";
 import {
   attentionMessage,
-  detailForcedOpen,
   flagNote,
   flagText,
   holesToCheck,
   friendlyDate,
   girButtonOn,
-  girShots,
   holeTone,
   formatToPar,
   nineLabels,
@@ -16,32 +14,49 @@ import {
   scoreEquation,
   scoreToPar,
   shouldCheckBeforeLeaving,
+  showRecovery,
   type LeaveCheck,
 } from "./flow";
 import {
   APPROACH_OPTIONS,
   buildCsv,
   coursePar,
+  girSwings,
+  isEmptyHole,
   isPlayed,
+  LIMITS,
   mismatchMessage,
   needsAttention,
   PENALTY_OPTIONS,
   REHIT_HINT,
+  roundHasEntries,
   showApproachMiss,
   showSmartHint,
+  shownSwings,
   summarize,
   teePenaltyLabel,
   totalPenalties,
 } from "./logic";
-import type { ApproachMiss, HoleDraft, RecoveryShot, RoundState, TeeObMode, TeeShot } from "./types";
+import type { ApproachMiss, Course, CustomCourse, HoleDraft, RecoveryShot, RoundState, TeeObMode, TeeShot } from "./types";
 
-const SHOTS_HELP =
-  "Physical swings before first green putt, including chips, fringe putts, and OB/re-tee swings; excluding penalty strokes.";
+const SWINGS_HELP =
+  "Count every real full swing, a whiff too: the tee shot, any re-tee or re-hit, and every swing after that. " +
+  "Don't count chips, fringe putts, putts or penalty strokes. A drop is not a swing. " +
+  "OB re-tee: both tee swings count, +1 penalty. OB drop: only the OB swing counts, +2 penalty. " +
+  "Shots to green = full swings + chips + fringe putts.";
 
 const PUNCH_HELP =
-  "Tap when trees, bushes, or a high bunker lip block a normal shot toward the green, forcing a punch-out or sideways chip. Don't count normal rough with a clear shot, planned layups, normal bunker shots, or chips around the green.";
+  "Tap when trees, bushes, or a high bunker lip block a normal shot toward the green, forcing a punch-out or sideways chip. " +
+  "2nd = the shot after the tee shot, 3rd = the shot after that, 4th+ = later. " +
+  "Don't count normal rough with a clear shot, planned layups, normal bunker shots, or chips around the green.";
 
-const PENALTY_HELP = "2nd shot and 3rd shot or later. The extra swing on a re-hit belongs in Shots to green.";
+const PENALTY_HELP =
+  "2nd = your 2nd shot, 3rd+ = a later shot. Lost ball, re-hit: both swings go in Full swings, +1. " +
+  "Lost ball, drop: count the lost swing, +2. Hazard or unplayable: count the swing into trouble, +1. " +
+  "Penalty strokes and drops are never swings.";
+
+const CHIPS_HELP =
+  "Chips and pitches around the green. Fringe putts are putts from off the green. Both count as shots to green, not as swings.";
 
 /** Display labels only. Stored values stay F / L / R / B / H / OB / -. */
 const TEE_BUTTONS: { id: TeeShot; text: string; label: string }[] = [
@@ -51,84 +66,254 @@ const TEE_BUTTONS: { id: TeeShot; text: string; label: string }[] = [
   { id: "B", text: "Bunker", label: "Bunker" },
   { id: "H", text: "Hazard", label: "Hazard" },
   { id: "OB", text: "OB", label: "Out of bounds" },
-  { id: "-", text: "Par\u00a03\u00a0/ none", label: "None / par 3" }, // wraps only before "none"
+  { id: "-", text: "Par 3 / none", label: "None / par 3" }, // wraps only before "none"
 ];
 
-const RECOVERY_BUTTONS: { id: "None" | RecoveryShot; label: string }[] = [
-  { id: "None", label: "None" },
-  { id: "2nd", label: "2nd shot (after tee)" },
-  { id: "3rd", label: "3rd shot (after 2nd)" },
-  { id: "4th+", label: "4th+ shot" },
+const RECOVERY_BUTTONS: { id: "None" | RecoveryShot; text: string; label: string }[] = [
+  { id: "None", text: "None", label: "None" },
+  { id: "2nd", text: "2nd", label: "2nd shot (after tee)" },
+  { id: "3rd", text: "3rd", label: "3rd shot (after 2nd)" },
+  { id: "4th+", text: "4th+", label: "4th+ shot" },
 ];
 
-export type View = "holes" | "summary";
+export type View = "start" | "holes" | "summary";
 /** Where the golfer was going when the leave-hole check stopped them: a hole index, Finish or Round summary. */
 export type PendingMove = number | "finish" | "summary" | null;
+/** Which confirm step is open: clear this hole, clear the round, or replace the round with a new one. */
+export type ConfirmKind = "hole" | "round" | "replace" | null;
+
+/** Start screen, in memory only. */
+export interface StartUi {
+  date: string;
+  /** A built-in id, a custom course id, or CUSTOM_CHOICE. */
+  choice: string;
+  teeName: string;
+  /** The "Type it myself" / Edit form, when open. */
+  form: CourseForm | null;
+  /** The course the start screen would use (null when the form is not valid yet). */
+  course: Course | null;
+  errors: SetupErrors;
+  formErrors: SetupErrors;
+}
 
 export interface RenderOptions {
-  state: RoundState;
+  state: RoundState | null;
   status: string;
-  resetArmed: boolean;
   copyFlash: "round" | "preview" | null;
   view: View;
-  detailOpen: boolean;
   helpOpen: string | null;
   pendingMove: PendingMove;
   exportOpen: boolean;
+  confirm: ConfirmKind;
+  canUndo: boolean;
+  canRedo: boolean;
+  start: StartUi;
+  customCourses: CustomCourse[];
 }
 
 export function renderApp(options: RenderOptions): string {
   const { state, view } = options;
-  const course = courseById(state.courseId);
-  const par = course.pars[state.current] ?? 4;
-  const toPar = scoreToPar(state, course);
+  if (view === "start" || !state) {
+    return `${topbar(options, "Golf Scorecard", null)}<div class="wrap">${startScreen(options)}</div>`;
+  }
+  const par = state.course.pars[state.current] ?? 4;
   const title = view === "summary" ? "Round summary" : `Hole ${state.current + 1} · Par ${par}`;
-  const nines = nineLabels(state);
-  const check = holesToCheck(state);
+  return `${topbar(options, title, state)}<div class="wrap">${view === "summary" ? summaryScreen(options, state) : holeScreen(options, state)}</div>`;
+}
 
+function topbar(options: RenderOptions, title: string, state: RoundState | null): string {
+  const toPar = state ? scoreToPar(state, state.course) : null;
+  const nines = state ? nineLabels(state) : [];
+  const check = state ? holesToCheck(state) : null;
+  const toParHtml = toPar
+    ? `<p id="live-strip" class="topar${toPar.thru ? ` topar-${toPar.diff > 0 ? "over" : toPar.diff < 0 ? "under" : "even"}` : ""}">${
+        toPar.thru ? `<b>${esc(formatToPar(toPar.diff))}</b> thru ${toPar.thru}` : "No scores yet"
+      }</p>`
+    : "";
+  const history = state
+    ? `<div class="history" role="group" aria-label="Undo and redo">
+        <button type="button" class="tap icon-btn" data-action="undo" aria-label="Undo"${options.canUndo ? "" : " disabled"}>${UNDO_ICON}</button>
+        <button type="button" class="tap icon-btn" data-action="redo" aria-label="Redo"${options.canRedo ? "" : " disabled"}>${REDO_ICON}</button>
+      </div>`
+    : "";
   return `
     <header class="topbar">
       <div class="topbar-inner">
         <div class="topbar-row">
           <h1 class="topbar-title">${esc(title)}</h1>
-          <p id="live-strip" class="topar${toPar.thru ? ` topar-${toPar.diff > 0 ? "over" : toPar.diff < 0 ? "under" : "even"}` : ""}">${
-            toPar.thru ? `<b>${esc(toPar.label.split(" ")[0])}</b> thru ${toPar.thru}` : "No scores yet"
-          }</p>
+          ${toParHtml}
+          ${history}
         </div>
         <div class="topbar-row topbar-sub">
           <p class="nines">${nines.map((text) => `<span class="nine">${esc(text)}</span>`).join("")}${
-            check.total ? `<span class="needs-note">! ${esc(flagText(check))}</span>` : ""
+            check && check.total ? `<span class="needs-note">! ${esc(flagText(check))}</span>` : ""
           }</p>
           <p id="save-status" class="status status-${statusKind(options.status)}" role="status" aria-live="polite">${esc(statusText(options.status))}</p>
         </div>
       </div>
-    </header>
-    <div class="wrap">
-      ${view === "summary" ? summaryScreen(options) : holeScreen(options)}
+    </header>`;
+}
+
+const UNDO_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 12H15a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+const REDO_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 7 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M19.5 12H9a5 5 0 0 0 0 10h3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+
+/* ---------- Start screen ---------- */
+
+function startScreen(options: RenderOptions): string {
+  const { state, start, customCourses, confirm } = options;
+  const inProgress = state !== null && roundHasEntries(state);
+  const valid = Object.keys(start.errors).length === 0 && start.course !== null;
+  const problem = firstError(start.errors);
+  return `
+    ${inProgress && state ? resumeCard(state) : ""}
+    <section class="card start-card" aria-label="New round">
+      <h2 class="card-title">${inProgress ? "Or start a new round" : "New round"}</h2>
+      <div class="setup start-setup">
+        ${dateField("start-date", "start-date", start.date)}
+        <label class="field" for="start-course">Course
+          <span class="select-box">
+            <span class="select-text" aria-hidden="true">${esc(choiceLabel(start.choice, customCourses))}</span>
+            <select id="start-course" data-field="start-course">
+              ${courseOptions(start.choice, customCourses)}
+              <option value="${CUSTOM_CHOICE}"${start.choice === CUSTOM_CHOICE ? " selected" : ""}>Type it myself…</option>
+            </select>
+          </span>
+        </label>
+      </div>
+      ${start.form ? courseFormBlock(start.form, start.formErrors) : startCourseInfo(start, customCourses)}
+      ${confirm === "replace" && state ? replacePanel(state) : ""}
+      <button type="button" class="tap primary create-btn" data-action="create-scorecard"${valid ? "" : " disabled"}>Create Scorecard</button>
+      <p id="start-problem" class="start-problem"${valid || !problem ? " hidden" : ""}>${esc(problem)}</p>
+    </section>`;
+}
+
+function resumeCard(state: RoundState): string {
+  const toPar = scoreToPar(state, state.course);
+  const played = state.draft.filter(isPlayed).length;
+  const where = toPar.thru ? `${formatToPar(toPar.diff)} thru ${toPar.thru}` : `${played} of 18 holes entered`;
+  return `<section class="card resume-card" aria-label="Round in progress">
+      <h2 class="card-title">Round in progress</h2>
+      <p class="resume-line"><b>${esc(state.course.name)}</b></p>
+      <p class="resume-line">${esc(friendlyDate(state.date))} · ${esc(teeNameOf(state.course))} tees · ${esc(where)}</p>
+      <button type="button" class="tap primary resume-btn" data-action="resume-round">Resume round · Hole ${state.current + 1}</button>
+    </section>`;
+}
+
+function replacePanel(state: RoundState): string {
+  return `<div class="check-panel confirm-panel" role="alert">
+      <p class="check-text">Replace your round in progress?</p>
+      <p class="check-sub">${esc(state.course.name)}, ${esc(friendlyDate(state.date))}. The new scorecard takes its place and it can't be undone.</p>
+      <button type="button" class="tap danger" data-action="confirm-clear" data-kind="replace">Replace it with a new round</button>
+      <button type="button" class="tap" data-action="cancel-clear">Cancel</button>
     </div>`;
 }
 
-function holeScreen(options: RenderOptions): string {
-  const { state, helpOpen, pendingMove } = options;
-  const course = courseById(state.courseId);
+function startCourseInfo(start: StartUi, customCourses: CustomCourse[]): string {
+  const course = start.course;
+  const custom = customCourses.find((item) => item.id === start.choice);
+  const info = course
+    ? `Par ${coursePar(course)} · ${course.yards === null ? "yards not set" : `${course.yards.toLocaleString("en-US")} yd`}`
+    : "";
+  return `<div class="tee-line">
+      <label class="field tee-field" for="start-tee">Tees
+        <input id="start-tee" class="text-input" data-field="start-tee" type="text" value="${esc(start.teeName)}" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="30" aria-describedby="start-course-info">
+      </label>
+      ${custom ? `<button type="button" class="tap edit-btn" data-action="cc-edit">Edit course</button>` : ""}
+    </div>
+    <p id="start-course-info" class="course-info">${esc(info)}</p>`;
+}
+
+function courseFormBlock(form: CourseForm, errors: SetupErrors): string {
+  const total = parTotal(form.pars);
+  const valid = Object.keys(errors).length === 0;
+  const err = (key: keyof SetupErrors) =>
+    errors[key] && key !== "name" && key !== "tee" ? `<span class="field-error">${esc(errors[key] ?? "")}</span>` : "";
+  return `<div class="cc-form" role="group" aria-label="${form.id ? "Edit course" : "Type in a course"}">
+      <h3 class="label cc-title">${form.id ? "Edit course" : "Your course"}</h3>
+      <label class="field" for="cc-name">Course name
+        <input id="cc-name" class="text-input" data-field="cc-name" type="text" value="${esc(form.name)}" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="60" required>
+      </label>
+      <label class="field" for="cc-tee">Tees
+        <input id="cc-tee" class="text-input" data-field="cc-tee" type="text" value="${esc(form.teeName)}" placeholder="e.g. Blue" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="30" required>
+      </label>
+      <div class="par-head">
+        <span class="label">Pars <span class="opt-inline">tap a hole to change it</span></span>
+        <span id="cc-par-total" class="par-total">Par ${total}</span>
+      </div>
+      <div class="par-grid" role="group" aria-label="Pars, tap a hole to change 4, 5, 3">
+        ${form.pars
+          .map(
+            (par, index) =>
+              `<button type="button" class="tap par-cell par-${par}${index === 9 ? " back-nine" : ""}" data-action="cc-par" data-index="${index}" aria-label="Hole ${index + 1}, par ${par}"><span class="hn">${index + 1}</span><b>${par}</b></button>`,
+          )
+          .join("")}
+      </div>
+      <div class="opt-fields">
+        <label class="field" for="cc-yards">Yards <span class="opt-inline">optional</span>
+          <input id="cc-yards" class="text-input" data-field="cc-yards" type="text" inputmode="numeric" value="${esc(form.yards)}" autocomplete="off" maxlength="5">
+        </label>
+        <label class="field" for="cc-rating">Rating <span class="opt-inline">optional</span>
+          <input id="cc-rating" class="text-input" data-field="cc-rating" type="text" inputmode="decimal" value="${esc(form.rating)}" autocomplete="off" maxlength="5">
+        </label>
+        <label class="field" for="cc-slope">Slope <span class="opt-inline">optional</span>
+          <input id="cc-slope" class="text-input" data-field="cc-slope" type="text" inputmode="numeric" value="${esc(form.slope)}" autocomplete="off" maxlength="3">
+        </label>
+      </div>
+      <p id="cc-errors" class="field-errors"${err("yards") || err("rating") || err("slope") ? "" : " hidden"}>${err("yards")}${err("rating")}${err("slope")}</p>
+      <p class="help cc-note">Rating and slope stay with the course. They are not in the round CSV.</p>
+      <div class="link-row">
+        <button type="button" class="tap" data-action="cc-cancel">Cancel</button>
+        <button type="button" class="tap" data-action="cc-save"${valid ? "" : " disabled"}>Save course</button>
+      </div>
+    </div>`;
+}
+
+function courseOptions(selected: string, customCourses: CustomCourse[]): string {
+  const builtins = COURSES.map(
+    (item) => `<option value="${esc(item.id)}"${item.id === selected ? " selected" : ""}>${esc(item.name)}</option>`,
+  ).join("");
+  if (customCourses.length === 0) return builtins;
+  const customs = customCourses
+    .map(
+      (item) =>
+        `<option value="${esc(item.id)}"${item.id === selected ? " selected" : ""}>${esc(item.name)} (${esc(item.teeName)})</option>`,
+    )
+    .join("");
+  return `<optgroup label="Courses">${builtins}</optgroup><optgroup label="My courses">${customs}</optgroup>`;
+}
+
+function choiceLabel(choice: string, customCourses: CustomCourse[]): string {
+  if (choice === CUSTOM_CHOICE) return "Type it myself…";
+  const custom = customCourses.find((item) => item.id === choice);
+  if (custom) return `${custom.name} (${custom.teeName})`;
+  return (COURSES.find((item) => item.id === choice) ?? COURSES[0]).name;
+}
+
+function firstError(errors: SetupErrors): string {
+  return errors.date ?? errors.name ?? errors.tee ?? errors.pars ?? errors.yards ?? errors.rating ?? errors.slope ?? "";
+}
+
+/* ---------- Hole screen ---------- */
+
+function holeScreen(options: RenderOptions, state: RoundState): string {
+  const { helpOpen, pendingMove, confirm } = options;
+  const course = state.course;
   const hole = state.draft[state.current];
   const par = course.pars[state.current] ?? 4;
-  const penalties = totalPenalties(hole);
   const mismatch = mismatchMessage(hole) !== null;
   const attention = needsAttention(hole);
-  const forced = detailForcedOpen(par, hole);
-  const detailOpen = forced || options.detailOpen;
-  const gir = girShots(par);
   const pending = pendingMove === null ? null : shouldCheckBeforeLeaving(state, pendingMove);
   const girOn = girButtonOn(par, hole);
+  const gir = girSwings(par, hole);
   const last = state.current === 17;
-  // While the Next-hole check panel is open it carries the warning; hide the inline copy.
+  const swings = shownSwings(par, hole);
+  // While the leave-hole check panel is open it carries the warning; hide the inline copy.
   const inlineHidden = pending ? " hidden" : "";
 
   return `
     <section class="card hole-card" aria-label="Hole ${state.current + 1}">
       <h2 class="sr-only">Hole ${state.current + 1} · Par ${par}</h2>
-      <h3 class="label">Tee shot</h3>
+      <h3 class="label sec-label">Tee shot</h3>
       <div class="tee-grid" role="group" aria-label="Tee shot">
         ${TEE_BUTTONS.map((button) =>
           choiceButton({
@@ -142,46 +327,67 @@ function holeScreen(options: RenderOptions): string {
         ).join("")}
       </div>
       ${hole.tee === "OB" ? obPanel(hole) : ""}
+      ${hole.tee === "H" ? `<p id="tee-penalty" class="pen-note">${esc(teePenaltyLabel(hole))}</p>` : ""}
 
       <div class="row">
         <div class="row-label">
-          <h3 class="label">Shots to green</h3>
-          ${helpButton("shots", helpOpen, "Shots to green")}
+          <h3 class="label">Full swings</h3>
+          ${helpButton("swings", helpOpen, "Full swings")}
         </div>
-        ${stepper("shotsToGreen", hole.shotsToGreen, 0, 15, "Shots to green")}
+        ${stepper("swings", swings, LIMITS.swings[0], LIMITS.swings[1], "Full swings", hole.swingsSet ? "" : "is-suggested")}
       </div>
-      ${helpText("shots", helpOpen, SHOTS_HELP)}
-      <button type="button" class="tap gir-btn${girOn ? " is-on" : ""}" data-action="gir" aria-pressed="${girOn ? "true" : "false"}" aria-label="Green in regulation: set shots to green to ${gir}">Green in regulation <span class="gir-n">${gir}</span></button>
+      ${helpText("swings", helpOpen, SWINGS_HELP)}
+
+      <div class="pair-row">
+        <button type="button" class="tap gir-btn${girOn ? " is-on" : ""}" data-action="gir" aria-pressed="${girOn ? "true" : "false"}" aria-label="Green in regulation: set full swings so shots to green is ${par - 2}">Green in reg. <span class="gir-n">${gir}</span></button>
+        <button type="button" class="tap add-pen-btn" data-action="add-penalty">+ Add penalty</button>
+      </div>
+      ${hole.penalties.length ? penaltyRows(hole, helpOpen) : ""}
+      ${showRecovery(hole) ? recoveryBlock(hole, helpOpen) : ""}
+      ${showApproachMiss(par, hole) ? approachBlock(hole) : ""}
 
       <div class="row">
+        <div class="row-label">
+          <h3 class="label">Chips</h3>
+          ${helpButton("chips", helpOpen, "Chips and fringe putts")}
+        </div>
+        ${stepper("chips", hole.chips, LIMITS.chips[0], LIMITS.chips[1], "Chips")}
+      </div>
+      ${helpText("chips", helpOpen, CHIPS_HELP)}
+      <div class="row">
+        <div class="row-label"><h3 class="label">Fringe putts</h3></div>
+        ${stepper("fringePutts", hole.fringePutts, LIMITS.fringePutts[0], LIMITS.fringePutts[1], "Fringe putts")}
+      </div>
+      <div class="row">
         <div class="row-label"><h3 class="label">Putts</h3></div>
-        ${stepper("putts", hole.putts, 0, 8, "Putts", "stepper-putts")}
+        ${stepper("putts", hole.putts, LIMITS.putts[0], LIMITS.putts[1], "Putts", "stepper-putts")}
       </div>
 
       <div class="score-block">
         <div class="row">
           <div class="row-label"><h3 class="label label-score">Score</h3></div>
-          ${stepper("score", hole.score, 0, 80, "Score", "stepper-lg")}
+          ${stepper("score", hole.score, LIMITS.score[0], LIMITS.score[1], "Score", "stepper-lg")}
         </div>
         <p id="score-equation" class="${mismatch ? "equation bad" : "equation"}">${esc(scoreEquation(hole))}</p>
-        ${attention ? `<p id="attention-note" class="hint attention-note"${inlineHidden}>This hole doesn't count yet. Add shots to green.</p>` : ""}
-        ${mismatch ? `<p id="score-warning" class="warning"${inlineHidden}>${esc(mismatchMessage(hole) ?? "")}</p>` : ""}
+        ${attention ? `<p id="attention-note" class="hint attention-note"${inlineHidden}>This hole doesn't count yet. Add full swings.</p>` : ""}
+        ${mismatch ? `<p id="score-warning" class="warning"${inlineHidden}>! ${esc(mismatchMessage(hole) ?? "")}</p>` : ""}
         ${mismatch && showSmartHint(hole) ? `<p id="score-hint" class="hint">${esc(REHIT_HINT)}</p>` : ""}
         ${mismatch ? `<button type="button" class="tap add-btn" data-action="use-calculated"${inlineHidden}>Use calculated score</button>` : ""}
-      </div>
-
-      <button type="button" class="tap more-btn${detailOpen ? " is-open" : ""}" data-action="more-detail" aria-expanded="${detailOpen ? "true" : "false"}" aria-controls="more-detail"${forced ? ` aria-disabled="true"` : ""}>
-        <span>More detail</span>
-        <span class="more-note">${forced ? "In use on this hole" : detailOpen ? "Hide" : "Penalties, chips, recovery"}</span>
-        <span class="chev" aria-hidden="true"></span>
-      </button>
-      <div id="more-detail" class="detail"${detailOpen ? "" : " hidden"}>
-        ${detailSection(hole, par, penalties, helpOpen)}
       </div>
 
       ${pending ? checkPanel(pending, hole) : ""}
       ${last ? `<button type="button" class="tap primary finish-btn" data-action="finish">Finish round</button>` : ""}
       ${nav(state.current, Boolean(pending))}
+      ${
+        confirm === "hole"
+          ? `<div class="check-panel confirm-panel" role="alert">
+              <p class="check-text">Clear everything on hole ${state.current + 1}?</p>
+              <p class="check-sub">Undo brings it back.</p>
+              <button type="button" class="tap danger" data-action="confirm-clear" data-kind="hole">Clear hole ${state.current + 1}</button>
+              <button type="button" class="tap" data-action="cancel-clear">Cancel</button>
+            </div>`
+          : `<button type="button" class="tap text-btn clear-hole-btn" data-action="clear-hole"${isEmptyHole(hole) && !hole.swingsSet ? " disabled" : ""}>Clear hole</button>`
+      }
     </section>
 
     <section class="card strip-card" aria-label="All holes">
@@ -192,23 +398,115 @@ function holeScreen(options: RenderOptions): string {
 
     <section class="card">
       <h2 class="card-title">Round</h2>
-      ${setupFields(state)}
+      ${setupFields(state, options.customCourses)}
       <div class="link-row">
         <button type="button" class="tap" data-action="summary">Round summary</button>
         <button type="button" id="copy-round" class="tap" data-action="copy" data-which="round">${options.copyFlash === "round" ? "Copied!" : "Copy round"}</button>
       </div>
       <details class="export"${options.exportOpen ? " open" : ""}>
         <summary>Show CSV</summary>
-        ${csvBlock(options)}
+        ${csvBlock(options, state)}
       </details>
+      ${roundActions(confirm)}
     </section>`;
+}
+
+function roundActions(confirm: ConfirmKind): string {
+  if (confirm === "round") {
+    return `<div class="check-panel confirm-panel" role="alert">
+        <p class="check-text">Clear all 18 holes?</p>
+        <p class="check-sub">Date and course stay. Undo brings the round back.</p>
+        <button type="button" class="tap danger" data-action="confirm-clear" data-kind="round">Clear round</button>
+        <button type="button" class="tap" data-action="cancel-clear">Cancel</button>
+      </div>`;
+  }
+  return `<div class="link-row round-actions">
+      <button type="button" class="tap" data-action="new-round">New round</button>
+      <button type="button" class="tap danger-outline" data-action="clear-round">Clear round</button>
+    </div>`;
+}
+
+function penaltyRows(hole: HoleDraft, helpOpen: string | null): string {
+  return `<div class="pen-block">
+      <div class="row-label pen-head">
+        <h3 class="label">Penalties <span class="opt-inline">+${totalPenalties(hole)} on this hole</span></h3>
+        ${helpButton("penalties", helpOpen, "Penalties")}
+      </div>
+      ${helpText("penalties", helpOpen, PENALTY_HELP)}
+      ${hole.penalties
+        .map(
+          (penalty, index) => `
+            <div class="penalty">
+              <div class="penalty-top">
+                <span>Penalty ${index + 1}</span>
+                <div class="penalty-shot-row" role="group" aria-label="Penalty ${index + 1} shot">
+                  ${choiceButton({ action: "penalty-shot", value: "2nd", index, pressed: penalty.shot === "2nd", label: "2nd shot", className: "pen-btn", body: "2nd" })}
+                  ${choiceButton({ action: "penalty-shot", value: "3rd+", index, pressed: penalty.shot === "3rd+", label: "3rd shot or later", className: "pen-btn", body: "3rd+" })}
+                </div>
+                <button type="button" class="tap text-btn remove-btn" data-action="remove-penalty" data-index="${index}" aria-label="Remove penalty ${index + 1}">✕</button>
+              </div>
+              <div class="kind-row" role="group" aria-label="Penalty ${index + 1} type">
+                ${PENALTY_OPTIONS.map((option) =>
+                  choiceButton({
+                    action: "penalty-kind",
+                    value: option.kind,
+                    index,
+                    pressed: penalty.kind === option.kind,
+                    label: option.label,
+                    className: "pen-btn kind-btn",
+                    body: esc(option.label),
+                  }),
+                ).join("")}
+              </div>
+            </div>`,
+        )
+        .join("")}
+    </div>`;
+}
+
+function recoveryBlock(hole: HoleDraft, helpOpen: string | null): string {
+  return `<div class="opt-block">
+      <div class="row-label">
+        <h3 class="label">Punch-out</h3>
+        ${helpButton("punch", helpOpen, "Punch-out or recovery shot")}
+      </div>
+      ${helpText("punch", helpOpen, PUNCH_HELP)}
+      <div class="quad" role="group" aria-label="Punch-out or recovery shot">
+        ${RECOVERY_BUTTONS.map((button) =>
+          choiceButton({
+            action: "recovery",
+            value: button.id,
+            pressed: button.id === "None" ? hole.recovery.length === 0 : hole.recovery.includes(button.id),
+            label: button.label,
+            body: esc(button.text),
+          }),
+        ).join("")}
+      </div>
+    </div>`;
+}
+
+function approachBlock(hole: HoleDraft): string {
+  return `<div class="opt-block">
+      <h3 class="label">Missed the green <span class="opt-inline">optional, tap again to clear</span></h3>
+      <div class="quad" role="group" aria-label="Approach miss">
+        ${APPROACH_OPTIONS.map((miss) =>
+          choiceButton({
+            action: "approach",
+            value: miss,
+            pressed: hole.approachMiss === miss,
+            label: titleWord(miss),
+            body: titleWord(miss),
+          }),
+        ).join("")}
+      </div>
+    </div>`;
 }
 
 function checkPanel(check: LeaveCheck, hole: HoleDraft): string {
   if (check.kind === "attention") {
     return `<div class="check-panel" role="alert">
         <p class="check-text">${esc(attentionMessage(check.hole, hole))}</p>
-        <p class="check-sub">It won't count until it has shots to green.</p>
+        <p class="check-sub">It won't count until it has full swings.</p>
         <button type="button" class="tap primary" data-action="clear-hole-next">Clear this hole</button>
         ${offerCalculated(check) ? `<button type="button" class="tap" data-action="use-calculated-next">Use calculated score (${check.calculated})</button>` : ""}
         <button type="button" class="tap" data-action="keep-score">Keep it</button>
@@ -225,9 +523,11 @@ function checkPanel(check: LeaveCheck, hole: HoleDraft): string {
     </div>`;
 }
 
-function summaryScreen(options: RenderOptions): string {
-  const { state, resetArmed, copyFlash } = options;
-  const course = courseById(state.courseId);
+/* ---------- Summary ---------- */
+
+function summaryScreen(options: RenderOptions, state: RoundState): string {
+  const { copyFlash } = options;
+  const course = state.course;
   const summary = summarize(state, course);
   const scoreText = summary.holesScored ? `${summary.score} (${formatToPar(summary.vsPar)})` : "—";
   const nineText = nineLabels(state).join(" · ");
@@ -239,40 +539,41 @@ function summaryScreen(options: RenderOptions): string {
       <h2 class="card-title">Copy round</h2>
       <p class="help">Stays on this phone. 16 columns, ready to paste to Tiger.</p>
       <button type="button" id="copy-round" class="tap primary" data-action="copy" data-which="round">${copyFlash === "round" ? "Copied!" : "Copy round"}</button>
-      ${csvBlock(options)}
+      ${csvBlock(options, state)}
     </section>
     <button type="button" class="tap back-btn back-bottom" data-action="back-to-holes">‹ Back to holes</button>
-    <div class="reset-row${resetArmed ? " is-armed" : ""}">
-      <button type="button" id="reset-btn" class="tap reset-btn${resetArmed ? " is-armed" : ""}" data-action="reset">${resetArmed ? "Tap again to reset" : "Reset round"}</button>
-      ${resetArmed ? `<button type="button" id="cancel-reset" class="tap" data-action="cancel-reset">Cancel</button>` : ""}
-    </div>`;
+    ${roundActions(options.confirm)}`;
 }
 
-function csvBlock(options: RenderOptions): string {
-  const csv = buildCsv(options.state, courseById(options.state.courseId));
+function csvBlock(options: RenderOptions, state: RoundState): string {
+  const csv = buildCsv(state, state.course);
   return `<label class="field csv-field" for="csv-preview">Round CSV
       <textarea id="csv-preview" readonly spellcheck="false" autocapitalize="off">${esc(csv)}</textarea>
     </label>
     <button type="button" id="copy-preview" class="tap wide" data-action="copy" data-which="preview">${options.copyFlash === "preview" ? "Copied!" : "Copy"}</button>`;
 }
 
-function setupFields(state: RoundState): string {
-  const course = courseById(state.courseId);
-  return `<div class="setup">
-      <label class="field" for="round-date">Date
+function dateField(id: string, field: string, value: string): string {
+  return `<label class="field" for="${id}">Date
         <span class="date-box">
-          <span class="date-text" aria-hidden="true">${esc(friendlyDate(state.date))}</span>
-          <input id="round-date" data-field="date" type="date" value="${esc(state.date)}" required aria-label="Round date, ${esc(friendlyDate(state.date))}">
+          <span class="date-text" aria-hidden="true">${esc(value ? friendlyDate(value) : "Pick a date")}</span>
+          <input id="${id}" data-field="${field}" type="date" value="${esc(value)}" required aria-label="Round date, ${esc(friendlyDate(value))}">
         </span>
-      </label>
+      </label>`;
+}
+
+function setupFields(state: RoundState, customCourses: CustomCourse[]): string {
+  const course = state.course;
+  const known = COURSES.some((item) => item.id === state.courseId) || customCourses.some((item) => item.id === state.courseId);
+  const label = `${course.name} (${teeNameOf(course)})`;
+  return `<div class="setup">
+      ${dateField("round-date", "date", state.date)}
       <label class="field" for="course">Course
         <span class="select-box">
-        <span class="select-text" aria-hidden="true">${esc(course.name)}</span>
+        <span class="select-text" aria-hidden="true">${esc(label)}</span>
         <select id="course" data-field="course">
-          ${COURSES.map(
-            (item) =>
-              `<option value="${esc(item.id)}"${item.id === course.id ? " selected" : ""}>${esc(item.name)}</option>`,
-          ).join("")}
+          ${known ? "" : `<option value="${esc(state.courseId)}" selected>${esc(label)}</option>`}
+          ${courseOptions(state.courseId, customCourses)}
         </select>
         </span>
       </label>
@@ -297,105 +598,16 @@ function obPanel(hole: HoleDraft): string {
           })
           .join("")}
       </div>
-      <p id="ob-penalty" class="ob-note">Penalty: <b>${esc(obModeLabel(hole, hole.teeObMode))}</b></p>
-    </div>`;
-}
-
-function detailSection(hole: HoleDraft, par: number, penalties: number, helpOpen: string | null): string {
-  const showApproach = showApproachMiss(par, hole);
-  return `
-    <div class="detail-block">
-      <div class="row-label">
-        <h3 class="label">Penalties</h3>
-        ${helpButton("penalties", helpOpen, "Penalties")}
-      </div>
-      ${helpText("penalties", helpOpen, PENALTY_HELP)}
-      <p id="tee-penalty" class="readonly tee-penalty">${esc(teePenaltyLabel(hole))}</p>
-      ${hole.penalties
-        .map(
-          (penalty, index) => `
-            <div class="penalty">
-              <div class="penalty-top">
-                <span>Penalty ${index + 1}</span>
-                <button type="button" class="tap text-btn" data-action="remove-penalty" data-index="${index}" aria-label="Remove penalty ${index + 1}">Remove</button>
-              </div>
-              <div class="penalty-shot-row" role="group" aria-label="Penalty ${index + 1} shot">
-                ${choiceButton({ action: "penalty-shot", value: "2nd", index, pressed: penalty.shot === "2nd", label: "2nd shot", className: "pen-btn", body: "2nd" })}
-                ${choiceButton({ action: "penalty-shot", value: "3rd+", index, pressed: penalty.shot === "3rd+", label: "3rd shot or later", className: "pen-btn", body: "3rd+" })}
-              </div>
-              <div class="kind-row" role="group" aria-label="Penalty ${index + 1} type">
-                ${PENALTY_OPTIONS.map((option) =>
-                  choiceButton({
-                    action: "penalty-kind",
-                    value: option.kind,
-                    index,
-                    pressed: penalty.kind === option.kind,
-                    label: option.label,
-                    className: "pen-btn kind-btn",
-                    body: esc(option.label),
-                  }),
-                ).join("")}
-              </div>
-            </div>`,
-        )
-        .join("")}
-      <button type="button" class="tap add-btn" data-action="add-penalty">+ Add penalty</button>
-      <p class="total-line">Total penalties: <strong>${penalties}</strong></p>
-    </div>
-
-    <div class="detail-block">
-      <div class="row-label">
-        <h3 class="label">Punch-out / recovery</h3>
-        ${helpButton("punch", helpOpen, "Punch-out or recovery shot")}
-      </div>
-      ${helpText("punch", helpOpen, PUNCH_HELP)}
-      <div class="stack" role="group" aria-label="Punch-out or recovery shot">
-        ${RECOVERY_BUTTONS.map((button) =>
-          choiceButton({
-            action: "recovery",
-            value: button.id,
-            pressed: button.id === "None" ? hole.recovery.length === 0 : hole.recovery.includes(button.id),
-            label: button.label,
-            className: "stack-btn",
-            body: esc(button.label),
-          }),
-        ).join("")}
-      </div>
-    </div>
-
-    ${
-      showApproach
-        ? `<div class="detail-block">
-            <h3 class="label">Approach miss <span class="opt">optional, tap again to clear</span></h3>
-            <div class="choices quad" role="group" aria-label="Approach miss">
-              ${APPROACH_OPTIONS.map((miss) =>
-                choiceButton({
-                  action: "approach",
-                  value: miss,
-                  pressed: hole.approachMiss === miss,
-                  label: titleWord(miss),
-                  body: titleWord(miss),
-                }),
-              ).join("")}
-            </div>
-          </div>`
-        : ""
-    }
-
-    <div class="detail-block">
-      <div class="row">
-        <div class="row-label"><h3 class="label">Chips <span class="opt">and pitches</span></h3></div>
-        ${stepper("chips", hole.chips, 0, 8, "Chips")}
-      </div>
-      <div class="row">
-        <div class="row-label"><h3 class="label">Fringe putts <span class="opt">off the green</span></h3></div>
-        ${stepper("fringePutts", hole.fringePutts, 0, 6, "Fringe putts")}
-      </div>
+      <p id="ob-penalty" class="ob-note">${
+        hole.teeObMode === "OB-retee"
+          ? "Re-tee: count both tee swings in Full swings."
+          : "Drop: count only the OB swing. The drop is not a swing."
+      }</p>
     </div>`;
 }
 
 function summaryCard(
-  course: ReturnType<typeof courseById>,
+  course: Course,
   summary: ReturnType<typeof summarize>,
   scoreText: string,
   nineText: string,
@@ -403,10 +615,11 @@ function summaryCard(
   flag: string,
 ): string {
   const holesText = `${summary.holesEntered} of 18 holes`;
+  const yards = course.yards === null ? "" : ` · ${course.yards.toLocaleString("en-US")} yd`;
   return `
     <section class="card summary">
       <h2 class="card-title">Round</h2>
-      <p class="course-line">${esc(friendlyDate(date))} · ${esc(course.name)} · Par ${coursePar(course)} · ${course.yards.toLocaleString("en-US")} yd</p>
+      <p class="course-line">${esc(friendlyDate(date))} · ${esc(course.name)} · ${esc(teeNameOf(course))} tees · Par ${coursePar(course)}${esc(yards)}</p>
       <p class="hero-label">Score</p>
       <p class="hero-score">${esc(scoreText)}</p>
       <p class="hero-sub">${esc(nineText ? `${nineText} · ${holesText}` : holesText)}</p>
@@ -418,10 +631,11 @@ function summaryCard(
         ${stat("3-putts", String(summary.threePutts))}
         ${stat("Short game", String(summary.chips + summary.fringePutts), `${summary.chips} chips · ${summary.fringePutts} fringe putts`, true)}
         ${stat("Two-chip holes", String(summary.twoChipHoles))}
-        ${stat("Up-and-downs", String(summary.upAndDowns))}
+        ${stat("Up-and-downs", `${summary.upAndDowns}/${summary.upAndDownAttempts}`)}
         ${stat("Punch-outs", String(summary.punchOuts), `After tee shot ${summary.punchAfterTee} · After 2nd shot or later ${summary.punchAfterSecond}`, true)}
         ${stat("Penalty strokes", String(summary.penaltyStrokes), `${summary.teePenaltyStrokes} tee · ${summary.otherPenaltyStrokes} other`, true)}
       </div>
+      <p class="help ud-note">Up-and-downs: missed greens where you still made par or better.</p>
       <div class="tiger">
         <h3>Tiger 5</h3>
         <p class="help">4 of 5 tracked. Bogeys from inside 150 yd are not logged yet.</p>
@@ -451,7 +665,6 @@ const TONE_WORDS: Record<string, string> = {
 };
 
 /** Strip box. needsScore: red "needs" tone + "!". needsAttention: neutral colour + "!". */
-
 function holeCell(hole: HoleDraft, par: number, index: number, current: boolean): string {
   const tone = holeTone(hole, par);
   const played = isPlayed(hole);
@@ -491,10 +704,11 @@ function helpText(key: string, open: string | null, text: string): string {
 }
 
 function stepper(field: string, value: number, min: number, max: number, label: string, extra = ""): string {
-  const valueId = field === "score" ? ` id="score-value"` : "";
+  const valueId = field === "score" ? ` id="score-value"` : field === "swings" ? ` id="swings-value"` : "";
+  const suggested = extra.includes("is-suggested");
   return `<div class="stepper${extra ? ` ${extra}` : ""}">
     <button type="button" class="tap step-btn" data-action="step" data-field="${field}" data-delta="-1" aria-label="${esc(label)}, subtract"${value <= min ? " disabled" : ""}>−</button>
-    <span class="step-value"${valueId}>${value}</span>
+    <span class="step-value"${valueId}${suggested ? ` aria-label="${value}, suggested (par minus 2)"` : ""}>${value}</span>
     <button type="button" class="tap step-btn" data-action="step" data-field="${field}" data-delta="1" aria-label="${esc(label)}, add"${value >= max ? " disabled" : ""}>+</button>
   </div>`;
 }
@@ -525,13 +739,13 @@ function statusText(status: string): string {
 function statusKind(status: string): string {
   if (!status) return "empty";
   if (status.startsWith("Restored")) return "restored";
-  if (status === "Form cleared") return "cleared";
+  if (status === "Form cleared" || status.startsWith("Undone") || status.startsWith("Redone")) return "cleared";
   if (status === "Saved") return "saved";
   if (status.startsWith("Could") || status.startsWith("Select")) return "error";
   return "saved";
 }
 
-function esc(value: string): string {
+export function esc(value: string): string {
   return value.replace(/[&<>"']/g, (char) => {
     if (char === "&") return "&amp;";
     if (char === "<") return "&lt;";

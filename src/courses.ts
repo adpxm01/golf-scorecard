@@ -180,20 +180,24 @@ export function courseFromCustom(custom: CustomCourse): Course {
 }
 
 /**
- * The round's course snapshot for a built-in course with the tee name Drey typed.
+ * The round's course snapshot for a course (built-in, or a saved custom one) with the tee name Drey typed.
  * The built-in yards belong to its own tees: with any other tee name yards is left blank
  * (never made up). The default tee gives back the built-in exactly (Pinewoods -> "blue", 5557).
  */
 export function courseFromBuiltin(builtin: Course, teeName: string): Course {
   const tees = teesCsv(teeName);
   if (tees === "" || tees === builtin.tees) return { ...builtin, pars: builtin.pars.slice() };
-  return {
+  const other: Course = {
     ...builtin,
     tees,
     teeName: teeName.replace(/\s+/g, " ").trim(),
     yards: null,
     pars: builtin.pars.slice(),
   };
+  // Rating and slope belong to the course's own tees too.
+  if ("rating" in builtin) other.rating = null;
+  if ("slope" in builtin) other.slope = null;
+  return other;
 }
 
 /** Start screen check: date, course name, all 18 pars and tee name. */
