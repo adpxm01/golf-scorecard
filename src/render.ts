@@ -547,10 +547,10 @@ function checkPanel(check: LeaveCheck, hole: HoleDraft): string {
     return `<div class="check-panel" role="alert">
         <p class="check-text">${esc(attentionMessage(check.hole, hole))}</p>
         <p class="check-sub">${needsPutts(hole) ? "It won't count until then." : "It won't count until it has full swings."}</p>
-        ${needsPutts(hole) ? `<button type="button" class="tap" data-action="holed-out-next">I holed out: score ${check.calculated}</button>` : ""}
-        <button type="button" class="tap primary" data-action="clear-hole-next">Clear this hole</button>
+        ${needsPutts(hole) ? `<button type="button" class="tap primary" data-action="holed-out-next">I holed out: score ${check.calculated}</button>` : ""}
         ${offerCalculated(check) ? `<button type="button" class="tap" data-action="use-calculated-next">Use calculated score (${check.calculated})</button>` : ""}
-        <button type="button" class="tap" data-action="keep-score">Keep it</button>
+        <button type="button" class="tap${needsPutts(hole) ? "" : " primary"}" data-action="keep-score">Keep it</button>
+        <button type="button" class="tap danger-outline quiet" data-action="clear-hole-next">Clear this hole</button>
       </div>`;
   }
   return `<div class="check-panel" role="alert">

@@ -586,6 +586,8 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .check-text { font-weight: 800; color: var(--amber); font-size: 1.05rem; }
 .check-sub { margin-top: -4px; font-weight: 700; }
 .check-panel .tap { width: 100%; min-height: 52px; margin: 0; }
+/* N3: the destructive choice is quiet (outlined, red text), never the green primary. */
+.check-panel .tap.quiet { background: transparent; min-height: 44px; font-weight: 700; }
 
 /* ---------- Bottom nav: big, in thumb reach ---------- */
 .finish-btn { min-height: 52px; margin: 12px 0 0; font-size: 1.1rem; }
