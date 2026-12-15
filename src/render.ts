@@ -132,7 +132,7 @@ function topbar(options: RenderOptions, title: string, state: RoundState | null)
   const check = state ? holesToCheck(state) : null;
   const toParHtml = toPar
     ? `<p id="live-strip" class="topar${toPar.thru ? ` topar-${toPar.diff > 0 ? "over" : toPar.diff < 0 ? "under" : "even"}` : ""}">${
-        toPar.thru ? `<b>${esc(formatToPar(toPar.diff))}</b> thru ${toPar.thru}` : "No scores yet"
+        toPar.thru ? `<b>${esc(formatToPar(toPar.diff))}</b> <span class="keep">thru ${toPar.thru}</span>` : `No scores <span class="keep">yet</span>`
       }</p>`
     : "";
   const history = state

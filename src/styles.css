@@ -117,15 +117,15 @@ h1, h2, h3, h4, p { margin: 0; }
   gap: 8px;
   min-width: 0;
 }
+/* N2: the title may wrap (inside the 44px Undo/Redo row height) instead of being cut off. */
 .topbar-title {
   flex: 1 1 auto;
   font-size: 1.3rem;
   font-weight: 800;
   letter-spacing: -0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.1;
   min-width: 0;
+  overflow-wrap: break-word;
 }
 .topar {
   flex: 0 0 auto;
@@ -135,6 +135,8 @@ h1, h2, h3, h4, p { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 .topar b { font-size: 1.3rem; font-weight: 800; }
+/* "thru N" / "yet" stay whole; the score text may take two lines on narrow phones. */
+.topar .keep { white-space: nowrap; }
 .topar-under b { color: var(--green); }
 .topar-over b { color: var(--amber); }
 .topbar-sub {
@@ -1026,7 +1028,8 @@ textarea {
 /* ---------- Narrow phones (320-360px) ---------- */
 @media (max-width: 360px) {
   .topbar-inner { padding-left: 10px; padding-right: 10px; }
-  .topbar-title { font-size: 1.15rem; }
+  .topbar-title { font-size: 1.05rem; }
+  .topar { white-space: normal; text-align: right; line-height: 1.1; flex-shrink: 1; }
   .wrap { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
   .card { padding: 12px; }
   .tee-grid { gap: 6px; }
