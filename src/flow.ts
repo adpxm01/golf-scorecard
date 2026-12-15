@@ -262,3 +262,74 @@ export function friendlyDate(value: string): string {
   if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return value;
   return `${DAYS[date.getDay()]}, ${MONTHS[month - 1]} ${day}, ${year}`;
 }
+
+/* ---------- B3: leave-check panel buttons stay on the hole ---------- */
+
+/** What a leave-check panel button did to the current hole. The panel closes; the golfer stays put. */
+export type PanelChoice = "holed-out" | "use-calculated" | "keep" | "clear-hole";
+
+/** The panel buttons' data-action values (stable: test scripts click them). */
+export const PANEL_ACTIONS: Record<string, PanelChoice> = {
+  "panel-holed-out": "holed-out",
+  "panel-use-calculated": "use-calculated",
+  "panel-keep": "keep",
+  "panel-clear-hole": "clear-hole",
+};
+
+/** The panel choice behind a data-action, or null for any other action. */
+export function panelChoice(action: string): PanelChoice | null {
+  return Object.prototype.hasOwnProperty.call(PANEL_ACTIONS, action) ? PANEL_ACTIONS[action] : null;
+}
+
+/** The short, non-tappable note that briefly takes the closed panel's place. */
+export function panelDoneText(choice: PanelChoice): string {
+  switch (choice) {
+    case "holed-out":
+      return "Score saved";
+    case "use-calculated":
+      return "Calculated score used";
+    case "keep":
+      return "Kept";
+    case "clear-hole":
+      return "Hole cleared";
+  }
+}
+
+/** How long (ms) that note holds the panel's spot, so a stray 2nd/3rd tap lands on it. */
+export const PANEL_DONE_MS = 600;
+
+/**
+ * Holes the golfer chose "Keep it" / "Keep N" for, by hole index, each with a snapshot of the
+ * hole's data at that moment. Memory only, never saved. The choice holds while the hole is
+ * unchanged; any edit (or undo) to the hole brings the leave check back.
+ */
+export type KeptHoles = Readonly<Record<number, string>>;
+
+/** A stable text form of a hole's data (key order doesn't matter). */
+export function holeSnapshot(hole: HoleDraft): string {
+  const canon = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canon);
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(value).sort()) out[key] = canon((value as Record<string, unknown>)[key]);
+      return out;
+    }
+    return value;
+  };
+  return JSON.stringify(canon(hole));
+}
+
+export function keepHole(kept: KeptHoles, index: number, hole: HoleDraft): KeptHoles {
+  return { ...kept, [index]: holeSnapshot(hole) };
+}
+
+export function isKept(kept: KeptHoles, index: number, hole: HoleDraft | undefined): boolean {
+  return hole !== undefined && kept[index] !== undefined && kept[index] === holeSnapshot(hole);
+}
+
+/** The leave check, unless the golfer already chose to keep this hole as it is. */
+export function leaveCheck(state: RoundState, to: LeaveTarget, kept: KeptHoles): LeaveCheck | null {
+  const check = shouldCheckBeforeLeaving(state, to);
+  if (!check || isKept(kept, state.current, state.draft[state.current])) return null;
+  return check;
+}

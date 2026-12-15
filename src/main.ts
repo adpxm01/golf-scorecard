@@ -1,5 +1,5 @@
 import "./styles.css";
-import { renderApp, type ConfirmKind, type PendingMove, type StartUi, type View } from "./render";
+import { renderApp, type ConfirmKind, type PanelDone, type PendingMove, type StartUi, type View } from "./render";
 import { loadCustomCourses, loadState, saveCustomCourses, saveState, upsertCustomCourse } from "./storage";
 import {
   addPenalty,
@@ -41,7 +41,16 @@ import {
   validateStart,
   type CourseForm,
 } from "./courses";
-import { openOnRound, shouldCheckBeforeLeaving } from "./flow";
+import {
+  keepHole,
+  leaveCheck,
+  openOnRound,
+  PANEL_DONE_MS,
+  panelChoice,
+  panelDoneText,
+  type KeptHoles,
+  type PanelChoice,
+} from "./flow";
 import { canRedo, canUndo, createHistory, record, redo, replacePresent, undo, type History } from "./history";
 import type {
   ApproachMiss,
@@ -74,6 +83,12 @@ let pendingMove: PendingMove = null;
 let exportOpen = false;
 let confirm: ConfirmKind = null;
 let recoveryOpen = false;
+/** B3: holes kept as they are with "Keep it" / "Keep N" (index -> snapshot). Memory only. */
+let keptHoles: KeptHoles = {};
+/** B3: the note briefly holding a just-closed leave-check panel's spot. */
+let panelDone: PanelDone = null;
+let panelDoneTimer = 0;
+let panelShield: HTMLElement | null = null;
 /** The course picked in the hole screen's Course select, waiting for "Change course?". */
 let pendingCourse: Course | null = null;
 
@@ -198,6 +213,7 @@ function paint(): void {
     view,
     helpOpen,
     pendingMove,
+    panelDone,
     exportOpen,
     confirm,
     canUndo: history ? canUndo(history) : false,
@@ -285,6 +301,7 @@ function flush(): void {
 }
 
 function resetHoleUi(): void {
+  endPanelDone();
   helpOpen = null;
   pendingMove = null;
   confirm = null;
@@ -323,12 +340,81 @@ function finishMove(move: Exclude<PendingMove, null>): void {
 }
 
 /**
+ * B3: a leave-check panel button fixes the CURRENT hole and closes the panel; the golfer stays on
+ * the hole and moves on with Next (or Previous, a strip box, Round summary) themselves.
+ * The panel's spot is held for PANEL_DONE_MS by a note that is not tappable, so the 2nd/3rd tap
+ * of an accidental double/triple tap lands on that note and nothing else.
+ */
+function panelPick(choice: PanelChoice, control: HTMLElement, state: RoundState, hole: HoleDraft): void {
+  const panel = control.closest<HTMLElement>(".check-panel");
+  const rect = panel?.getBoundingClientRect() ?? null;
+  const hadFocus = document.activeElement === control;
+  pendingMove = null;
+  helpOpen = null;
+  recoveryOpen = false;
+  window.clearTimeout(panelDoneTimer);
+  removePanelShield();
+  panelDone = rect ? { text: panelDoneText(choice), height: rect.height } : null;
+  if (choice === "holed-out") updateCurrent(holedOut(hole));
+  else if (choice === "use-calculated") updateCurrent(useCalculatedScore(hole));
+  else if (choice === "clear-hole") updateCurrent(clearHole());
+  else {
+    keptHoles = keepHole(keptHoles, state.current, hole);
+    paint();
+  }
+  if (!rect || !panelDone) return;
+  const note = document.getElementById("panel-done");
+  if (note) {
+    // Same screen spot as the panel: if anything above it changed height, scroll by the difference.
+    const shift = note.getBoundingClientRect().top - rect.top;
+    if (Math.abs(shift) >= 1) window.scrollBy(0, shift);
+    if (hadFocus) note.focus({ preventScroll: true });
+  }
+  // Belt and braces: a transparent catcher over the panel's old screen spot, outside #app.
+  const shield = document.createElement("div");
+  shield.className = "panel-shield";
+  shield.setAttribute("aria-hidden", "true");
+  shield.style.top = `${rect.top}px`;
+  shield.style.left = `${rect.left}px`;
+  shield.style.width = `${rect.width}px`;
+  shield.style.height = `${rect.height}px`;
+  document.body.appendChild(shield);
+  panelShield = shield;
+  panelDoneTimer = window.setTimeout(settlePanelDone, PANEL_DONE_MS);
+}
+
+/** The closing note's time is up: give the layout back, keep focus near Next. */
+function settlePanelDone(): void {
+  if (!panelDone) return;
+  const noteFocused = document.activeElement?.id === "panel-done";
+  endPanelDone();
+  paint();
+  const next = document.querySelector<HTMLElement>('[data-action="next"]:not([disabled]), [data-action="finish"]');
+  if (noteFocused) next?.focus({ preventScroll: true });
+  if (next) {
+    const box = next.getBoundingClientRect();
+    if (box.top >= window.innerHeight || box.bottom <= 0) next.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function endPanelDone(): void {
+  window.clearTimeout(panelDoneTimer);
+  panelDone = null;
+  removePanelShield();
+}
+
+function removePanelShield(): void {
+  panelShield?.remove();
+  panelShield = null;
+}
+
+/**
  * Next, Previous, a strip cell, Finish or Round summary: stop on a hole whose score disagrees
  * with the formula, or that has entries but no shots to green (see shouldCheckBeforeLeaving).
  */
 function requestMove(move: Exclude<PendingMove, null>): void {
   const state = round();
-  if (state && shouldCheckBeforeLeaving(state, move)) {
+  if (state && leaveCheck(state, move, keptHoles)) {
     pendingMove = move;
     paint();
     document.querySelector<HTMLElement>(".check-panel .primary")?.focus({ preventScroll: true });
@@ -349,6 +435,7 @@ function createRound(): void {
   if (!course || Object.keys(start.errors).length > 0) return;
   const next = emptyRound(start.date, course);
   history = createHistory(next); // Undo does not reach across rounds.
+  keptHoles = {};
   resetHoleUi();
   exportOpen = false;
   view = "holes";
@@ -481,10 +568,10 @@ app.addEventListener("click", (event) => {
   const action = control.dataset.action ?? "";
 
   /* The leave-hole check and the confirm steps only last until the golfer does something else. */
-  const move = pendingMove;
-  if (action !== "use-calculated-next" && action !== "keep-score" && action !== "clear-hole-next" && action !== "holed-out-next") {
-    pendingMove = null;
-  }
+  const choice = panelChoice(action);
+  if (!choice) pendingMove = null;
+  // Any deliberate tap on a control ends the closing note straight away.
+  if (panelDone) endPanelDone();
   const openConfirm = confirm;
   if (action !== "confirm-clear" && action !== "cancel-clear") confirm = null;
 
@@ -522,6 +609,7 @@ app.addEventListener("click", (event) => {
     if (kind === "round" && openConfirm === "round") {
       const cleared: RoundState = { ...emptyRound(state.date, state.course), courseId: state.courseId };
       resetHoleUi();
+      keptHoles = {};
       commit(cleared, "Round cleared");
       if (view === "holes") window.scrollTo(0, 0);
       return;
@@ -567,27 +655,9 @@ app.addEventListener("click", (event) => {
     updateCurrent(tapGir(par, hole));
     return;
   }
-  if (action === "use-calculated-next") {
-    pendingMove = null;
-    updateCurrent(useCalculatedScore(hole));
-    finishMove(move ?? state.current + 1);
-    return;
-  }
-  if (action === "holed-out-next") {
-    pendingMove = null;
-    updateCurrent(holedOut(hole));
-    finishMove(move ?? state.current + 1);
-    return;
-  }
-  if (action === "clear-hole-next") {
-    pendingMove = null;
-    updateCurrent(clearHole());
-    finishMove(move ?? state.current + 1);
-    return;
-  }
-  if (action === "keep-score") {
-    pendingMove = null;
-    finishMove(move ?? state.current + 1);
+  if (choice) {
+    if (pendingMove === null) return; // the panel is already gone
+    panelPick(choice, control, state, hole);
     return;
   }
   if (action === "finish") {

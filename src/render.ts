@@ -80,6 +80,8 @@ const RECOVERY_BUTTONS: { id: "None" | RecoveryShot; text: string; label: string
 export type View = "start" | "holes" | "summary";
 /** Where the golfer was going when the leave-hole check stopped them: a hole index, Finish or Round summary. */
 export type PendingMove = number | "finish" | "summary" | null;
+
+export type PanelDone = { text: string; height: number } | null;
 /** Which confirm step is open: clear this hole, clear the round, or replace the round with a new one. */
 export type ConfirmKind = "hole" | "round" | "replace" | "course" | null;
 
@@ -104,6 +106,8 @@ export interface RenderOptions {
   view: View;
   helpOpen: string | null;
   pendingMove: PendingMove;
+  /** B3: the short note holding a just-closed leave-check panel's spot (height in px), or null. */
+  panelDone: PanelDone;
   exportOpen: boolean;
   confirm: ConfirmKind;
   canUndo: boolean;
@@ -314,7 +318,8 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
   const last = state.current === 17;
   const swings = shownSwings(par, hole);
   // While the leave-hole check panel is open it carries the warning; hide the inline copy.
-  const inlineHidden = pending ? " hidden" : "";
+  // The panel's closing note keeps them hidden too, so nothing above it moves for that moment.
+  const inlineHidden = pending || options.panelDone ? " hidden" : "";
 
   return `
     <section class="card hole-card" aria-label="Hole ${state.current + 1}">
@@ -395,9 +400,9 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
         ${mismatch ? `<button type="button" class="tap add-btn" data-action="use-calculated"${inlineHidden}>Use calculated score</button>` : ""}
       </div>
 
-      ${pending ? checkPanel(pending, hole) : ""}
+      ${pending ? checkPanel(pending, hole) : options.panelDone ? panelDoneNote(options.panelDone) : ""}
       ${last ? `<button type="button" class="tap primary finish-btn" data-action="finish">Finish round</button>` : ""}
-      ${nav(state.current, Boolean(pending))}
+      ${nav(state.current, Boolean(pending || options.panelDone))}
       ${
         confirm === "hole"
           ? `<div class="check-panel confirm-panel" role="alert">
@@ -547,10 +552,10 @@ function checkPanel(check: LeaveCheck, hole: HoleDraft): string {
     return `<div class="check-panel" role="alert">
         <p class="check-text">${esc(attentionMessage(check.hole, hole))}</p>
         <p class="check-sub">${needsPutts(hole) ? "It won't count until then." : "It won't count until it has full swings."}</p>
-        ${needsPutts(hole) ? `<button type="button" class="tap primary" data-action="holed-out-next">I holed out: score ${check.calculated}</button>` : ""}
-        ${offerCalculated(check) ? `<button type="button" class="tap" data-action="use-calculated-next">Use calculated score (${check.calculated})</button>` : ""}
-        <button type="button" class="tap${needsPutts(hole) ? "" : " primary"}" data-action="keep-score">Keep it</button>
-        <button type="button" class="tap danger-outline quiet" data-action="clear-hole-next">Clear this hole</button>
+        ${needsPutts(hole) ? `<button type="button" class="tap primary" data-action="panel-holed-out">I holed out: score ${check.calculated}</button>` : ""}
+        ${offerCalculated(check) ? `<button type="button" class="tap" data-action="panel-use-calculated">Use calculated score (${check.calculated})</button>` : ""}
+        <button type="button" class="tap${needsPutts(hole) ? "" : " primary"}" data-action="panel-keep">Keep it</button>
+        <button type="button" class="tap danger-outline quiet" data-action="panel-clear-hole">Clear this hole</button>
       </div>`;
   }
   return `<div class="check-panel" role="alert">
@@ -559,9 +564,18 @@ function checkPanel(check: LeaveCheck, hole: HoleDraft): string {
           ? `No score yet, but shots add up to ${check.calculated}`
           : `Score ${check.score} but shots add up to ${check.calculated}`
       }</p>
-      <button type="button" class="tap primary" data-action="use-calculated-next">Use calculated score (${check.calculated})</button>
-      <button type="button" class="tap" data-action="keep-score">Keep ${check.score}</button>
+      <button type="button" class="tap primary" data-action="panel-use-calculated">Use calculated score (${check.calculated})</button>
+      <button type="button" class="tap" data-action="panel-keep">Keep ${check.score}</button>
     </div>`;
+}
+
+/**
+ * B3: after a panel button, this note sits in the panel's exact spot and size for a moment.
+ * Not a button and no data-action: a stray 2nd/3rd tap of a double tap lands here and does nothing.
+ */
+function panelDoneNote(done: Exclude<PanelDone, null>): string {
+  const height = Math.max(0, Math.round(done.height));
+  return `<div id="panel-done" class="panel-done" role="status" tabindex="-1" style="height:${height}px"><p class="panel-done-text">✓ ${esc(done.text)}</p></div>`;
 }
 
 /* ---------- Summary ---------- */
