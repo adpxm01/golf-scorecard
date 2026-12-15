@@ -262,20 +262,3 @@ export function friendlyDate(value: string): string {
   if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return value;
   return `${DAYS[date.getDay()]}, ${MONTHS[month - 1]} ${day}, ${year}`;
 }
-
-/** B3: how long after a leave-check panel tap a repeat tap on the same spot is swallowed. */
-export const PANEL_GUARD_MS = 400;
-/** B3: how close (px) a tap must land to the panel tap to count as the same finger. */
-export const PANEL_GUARD_PX = 30;
-
-/**
- * B3: should this click be swallowed as the accidental second (or third) tap of a double tap
- * on a leave-check panel button? Only a pointer click (detail > 0) landing within
- * PANEL_GUARD_PX of the panel tap, less than PANEL_GUARD_MS after it, is blocked. Taps
- * elsewhere and keyboard-activated clicks (detail 0, no real position) always go through.
- */
-export function blockPanelRepeatTap(msSincePanelTap: number, distancePx: number, clickDetail: number): boolean {
-  if (clickDetail === 0) return false;
-  if (!(msSincePanelTap >= 0 && msSincePanelTap < PANEL_GUARD_MS)) return false;
-  return distancePx <= PANEL_GUARD_PX;
-}

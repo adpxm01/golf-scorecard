@@ -41,7 +41,7 @@ import {
   validateStart,
   type CourseForm,
 } from "./courses";
-import { blockPanelRepeatTap, openOnRound, shouldCheckBeforeLeaving } from "./flow";
+import { openOnRound, shouldCheckBeforeLeaving } from "./flow";
 import { canRedo, canUndo, createHistory, record, redo, replacePresent, undo, type History } from "./history";
 import type {
   ApproachMiss,
@@ -74,8 +74,6 @@ let pendingMove: PendingMove = null;
 let exportOpen = false;
 let confirm: ConfirmKind = null;
 let recoveryOpen = false;
-/** N1/B3: where and when (performance.now()) a leave-check panel button last moved on; see the click guard. */
-let panelTap: { at: number; x: number; y: number } | null = null;
 /** The course picked in the hole screen's Course select, waiting for "Change course?". */
 let pendingCourse: Course | null = null;
 
@@ -475,30 +473,6 @@ function startAction(action: string, control: HTMLElement): boolean {
   return false;
 }
 
-/* N1/B3: a double-tap on a leave-check panel button must not carry through to whatever lands
-   under the finger on the next screen (Next hole, a strip box, a tee button). For a short
-   moment after the panel moves on, a click on the same spot as the panel tap is swallowed
-   (capture phase, so it runs before any other handler); each swallowed tap refreshes the timer
-   so a triple tap is caught too. Taps anywhere else, and keyboard clicks, work right away. */
-app.addEventListener(
-  "click",
-  (event) => {
-    if (!panelTap) return;
-    const now = performance.now();
-    const distance = Math.hypot(event.clientX - panelTap.x, event.clientY - panelTap.y);
-    if (!blockPanelRepeatTap(now - panelTap.at, distance, event.detail)) return;
-    panelTap.at = now;
-    event.preventDefault();
-    event.stopPropagation();
-  },
-  true,
-);
-
-/** Remember a panel tap's position; keyboard clicks (detail 0) have none, so they set no guard. */
-function notePanelTap(event: MouseEvent): void {
-  panelTap = event.detail === 0 ? null : { at: performance.now(), x: event.clientX, y: event.clientY };
-}
-
 app.addEventListener("click", (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
@@ -595,28 +569,24 @@ app.addEventListener("click", (event) => {
   }
   if (action === "use-calculated-next") {
     pendingMove = null;
-    notePanelTap(event);
     updateCurrent(useCalculatedScore(hole));
     finishMove(move ?? state.current + 1);
     return;
   }
   if (action === "holed-out-next") {
     pendingMove = null;
-    notePanelTap(event);
     updateCurrent(holedOut(hole));
     finishMove(move ?? state.current + 1);
     return;
   }
   if (action === "clear-hole-next") {
     pendingMove = null;
-    notePanelTap(event);
     updateCurrent(clearHole());
     finishMove(move ?? state.current + 1);
     return;
   }
   if (action === "keep-score") {
     pendingMove = null;
-    notePanelTap(event);
     finishMove(move ?? state.current + 1);
     return;
   }
