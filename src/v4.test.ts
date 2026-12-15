@@ -670,6 +670,61 @@ describe("B1: a played hole with no putts needs checking", () => {
     expect(rowOf(round, 0)[6]).toBe("2");
   });
 
+  it("Tiger's hole-out rule: a chip-in exports putts 0, flag off, and is an up-and-down chance and save", () => {
+    const round = emptyRound(DATE);
+    // Par 4, Fairway, 2 swings (tee + approach), 1 chip, 0 putts: flagged until confirmed.
+    const before = stepCount(tapTee(4, emptyHole(), "F"), "chips", 1);
+    expect(before.swings).toBe(2);
+    expect(needsAttention(before)).toBe(true);
+    round.draft[0] = holedOut(before);
+    const hole = round.draft[0];
+    expect(hole.putts).toBe(0);
+    expect(hole.score).toBe(3);
+    expect(needsAttention(hole)).toBe(false);
+    expect(needsPutts(hole)).toBe(false);
+    expect(countsAsPlayed(hole)).toBe(true);
+    expect(buildCsv(round, round.course).split("\n")[1]).toBe(
+      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,1,4,3,0,3,0,F,1,0,,0,",
+    );
+    const summary = summarize(round, round.course);
+    expect(summary.score).toBe(3);
+    expect(summary.upAndDownAttempts).toBe(1);
+    expect(summary.upAndDowns).toBe(1);
+    expect(summary.girHit).toBe(0);
+    expect(summary.girPossible).toBe(1);
+  });
+
+  it("Tiger's hole-out rule: a hole-in-one exports putts 0, flag off, and counts as a GIR", () => {
+    const round = emptyRound(DATE);
+    const before = tapTee(3, emptyHole(), "-");
+    expect(before.swings).toBe(1);
+    expect(needsAttention(before)).toBe(true);
+    round.draft[5] = holedOut(before);
+    const hole = round.draft[5];
+    expect(hole).toMatchObject({ putts: 0, score: 1, shotsToGreen: 1 });
+    expect(needsAttention(hole)).toBe(false);
+    expect(buildCsv(round, round.course).split("\n")[6]).toBe(
+      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,6,3,1,0,1,0,-,0,0,,0,",
+    );
+    const summary = summarize(round, round.course);
+    expect(summary.score).toBe(1);
+    expect(summary.girHit).toBe(1);
+    expect(summary.girPossible).toBe(1);
+    expect(summary.upAndDownAttempts).toBe(0);
+  });
+
+  it("0 putts with nothing confirmed stays flagged: blank score, out of totals", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = stepCount(tapTee(4, emptyHole(), "F"), "chips", 1);
+    expect(needsPutts(round.draft[0])).toBe(true);
+    expect(buildCsv(round, round.course).split("\n")[1]).toBe(
+      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,1,4,,0,3,0,F,1,0,,0,",
+    );
+    const summary = summarize(round, round.course);
+    expect(summary.holesEntered).toBe(0);
+    expect(summary.upAndDownAttempts).toBe(0);
+  });
+
   it("totals, Out/In and summary leave it out", () => {
     const round = emptyRound(DATE);
     for (let i = 0; i < 9; i += 1) round.draft[i] = stepCount(tapTee(pinewoods.pars[i], emptyHole(), "F"), "putts", 2);
