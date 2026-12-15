@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COURSES } from "./courses";
 import {
+  blockPanelRepeatTap,
   formatToPar,
   friendlyDate,
   girShots,
@@ -332,5 +333,27 @@ describe("should the golfer be stopped before leaving the hole?", () => {
     expect(shouldCheckBeforeLeaving(round, "summary")).toEqual({ kind: "mismatch", score: 6, calculated: 4 });
     round.draft[0] = stepScore(scored(2, 2), -4);
     expect(shouldCheckBeforeLeaving(round, "summary")).toEqual({ kind: "mismatch", score: 0, calculated: 4 });
+  });
+});
+
+describe("blockPanelRepeatTap (B3)", () => {
+  it("blocks a same-spot second tap at 100 ms", () => {
+    expect(blockPanelRepeatTap(100, 0, 2)).toBe(true);
+    expect(blockPanelRepeatTap(100, 12, 1)).toBe(true);
+  });
+  it("allows a tap elsewhere at 100/200/300 ms", () => {
+    for (const ms of [100, 200, 300]) expect(blockPanelRepeatTap(ms, 120, 1)).toBe(false);
+  });
+  it("allows the same spot after 500 ms", () => {
+    expect(blockPanelRepeatTap(500, 0, 1)).toBe(false);
+  });
+  it("blocks a triple tap on the same spot (timer refreshed by the swallowed second tap)", () => {
+    // second tap 150 ms after the panel tap is swallowed and refreshes the guard;
+    // third tap is 150 ms after that (300 ms after the panel tap) -> still blocked.
+    expect(blockPanelRepeatTap(150, 3, 2)).toBe(true);
+    expect(blockPanelRepeatTap(150, 5, 3)).toBe(true);
+  });
+  it("never blocks a keyboard-activated click", () => {
+    expect(blockPanelRepeatTap(50, 0, 0)).toBe(false);
   });
 });
