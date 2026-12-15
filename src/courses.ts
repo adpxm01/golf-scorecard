@@ -132,6 +132,30 @@ export function courseFormFrom(course: CustomCourse): CourseForm {
   };
 }
 
+/** 9999 -> "9,999" (fixed en-US grouping, whatever the phone's locale). */
+function fmt(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+/**
+ * What the custom course form still needs, for the hint under a disabled Save course button:
+ * "Still needed: course name, tee name." plus "Fix: yards." for a bad optional number.
+ * Empty when the form is valid.
+ */
+export function missingText(errors: SetupErrors): string {
+  const needed = [
+    errors.date ? "date" : "",
+    errors.name ? "course name" : "",
+    errors.tee ? "tee name" : "",
+    errors.pars ? "all 18 pars" : "",
+  ].filter(Boolean);
+  const fix = [errors.yards ? "yards" : "", errors.rating ? "rating" : "", errors.slope ? "slope" : ""].filter(Boolean);
+  const parts: string[] = [];
+  if (needed.length) parts.push(`Still needed: ${needed.join(", ")}.`);
+  if (fix.length) parts.push(`Fix ${fix.join(", ")} (see above).`);
+  return parts.join(" ");
+}
+
 /** Required: course name, tee name, 18 pars. Optional yards / rating / slope must be valid if given. */
 export function validateCourseForm(form: CourseForm): SetupErrors {
   const errors: SetupErrors = {};
@@ -139,13 +163,13 @@ export function validateCourseForm(form: CourseForm): SetupErrors {
   if (teesCsv(form.teeName) === "") errors.tee = "Type the tee name";
   if (!validPars(form.pars)) errors.pars = "Set all 18 pars";
   if (parseOptional(form.yards, YARDS_RANGE[0], YARDS_RANGE[1], true) === undefined) {
-    errors.yards = "Yards: a whole number, or leave it blank";
+    errors.yards = `Yards: type a whole number from ${fmt(YARDS_RANGE[0])} to ${fmt(YARDS_RANGE[1])}, or leave it blank`;
   }
   if (parseOptional(form.rating, RATING_RANGE[0], RATING_RANGE[1], false) === undefined) {
-    errors.rating = "Rating: a number like 70.5, or leave it blank";
+    errors.rating = `Rating: type a number from ${RATING_RANGE[0]} to ${RATING_RANGE[1]} (like 70.5), or leave it blank`;
   }
   if (parseOptional(form.slope, SLOPE_RANGE[0], SLOPE_RANGE[1], true) === undefined) {
-    errors.slope = "Slope: a whole number 55 to 155, or leave it blank";
+    errors.slope = `Slope: type a whole number from ${SLOPE_RANGE[0]} to ${SLOPE_RANGE[1]}, or leave it blank`;
   }
   return errors;
 }

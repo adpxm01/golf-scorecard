@@ -8,6 +8,7 @@ import {
   customFromForm,
   cyclePar,
   emptyCourseForm,
+  missingText,
   parTotal,
   teesCsv,
   validateCourseForm,
@@ -664,5 +665,25 @@ describe("B1: a played hole with no putts needs checking", () => {
     const round = emptyRound(DATE);
     round.draft[0] = legacy;
     expect(rowOf(round, 0)[6]).toBe("3");
+  });
+});
+
+describe("custom course form messages (L4, I3)", () => {
+  it("out-of-range yards / rating / slope name the real range", () => {
+    const form = { ...emptyCourseForm(), name: "X", teeName: "Blue" };
+    expect(validateCourseForm({ ...form, yards: "0" }).yards).toBe("Yards: type a whole number from 1 to 9,999, or leave it blank");
+    expect(validateCourseForm({ ...form, yards: "99999" }).yards).toContain("from 1 to 9,999");
+    expect(validateCourseForm({ ...form, yards: "9999" }).yards).toBeUndefined();
+    expect(validateCourseForm({ ...form, rating: "95" }).rating).toContain("from 40 to 90");
+    expect(validateCourseForm({ ...form, slope: "20" }).slope).toContain("from 55 to 155");
+  });
+
+  it("says what is still needed before Save course", () => {
+    expect(missingText(validateCourseForm(emptyCourseForm()))).toBe("Still needed: course name, tee name.");
+    expect(missingText(validateCourseForm({ ...emptyCourseForm(), name: "X" }))).toBe("Still needed: tee name.");
+    expect(missingText(validateCourseForm({ ...emptyCourseForm(), name: "X", teeName: "B", yards: "0" }))).toBe(
+      "Fix yards (see above).",
+    );
+    expect(missingText(validateCourseForm({ ...emptyCourseForm(), name: "X", teeName: "B" }))).toBe("");
   });
 });

@@ -37,6 +37,7 @@ import {
   isBuiltinId,
   teeNameOf,
   validateCourseForm,
+  missingText,
   validateStart,
   type CourseForm,
 } from "./courses";
@@ -142,6 +143,11 @@ function refreshStartControls(): void {
   }
   const save = app.querySelector<HTMLButtonElement>('[data-action="cc-save"]');
   if (save) save.disabled = Object.keys(start.formErrors).length > 0;
+  const missing = document.getElementById("cc-missing");
+  if (missing) {
+    missing.textContent = missingText(start.formErrors);
+    missing.hidden = Object.keys(start.formErrors).length === 0;
+  }
   const errors = document.getElementById("cc-errors");
   if (errors) {
     const list = [start.formErrors.yards, start.formErrors.rating, start.formErrors.slope].filter(Boolean) as string[];

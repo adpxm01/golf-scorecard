@@ -1,4 +1,4 @@
-import { COURSES, CUSTOM_CHOICE, parTotal, teeNameOf, type CourseForm, type SetupErrors } from "./courses";
+import { COURSES, CUSTOM_CHOICE, missingText, parTotal, teeNameOf, type CourseForm, type SetupErrors } from "./courses";
 import {
   attentionMessage,
   flagNote,
@@ -266,8 +266,9 @@ function courseFormBlock(form: CourseForm, errors: SetupErrors): string {
       <p class="help cc-note">Rating and slope stay with the course. They are not in the round CSV.</p>
       <div class="link-row">
         <button type="button" class="tap" data-action="cc-cancel">Cancel</button>
-        <button type="button" class="tap" data-action="cc-save"${valid ? "" : " disabled"}>Save course</button>
+        <button type="button" class="tap" data-action="cc-save"${valid ? "" : " disabled"} aria-describedby="cc-missing">Save course</button>
       </div>
+      <p id="cc-missing" class="start-problem cc-missing"${valid ? " hidden" : ""}>${esc(missingText(errors))}</p>
     </div>`;
 }
 
