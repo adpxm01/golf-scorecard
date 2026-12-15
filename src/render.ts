@@ -365,10 +365,12 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
 
       <div class="score-block">
         <div class="row">
-          <div class="row-label"><h3 class="label label-score">Score</h3></div>
+          <div class="row-label score-label">
+            <h3 class="label label-score">Score</h3>
+            <p id="score-equation" class="${mismatch ? "equation bad" : "equation"}">${esc(scoreEquation(hole))}</p>
+          </div>
           ${stepper("score", hole.score, LIMITS.score[0], LIMITS.score[1], "Score", "stepper-lg")}
         </div>
-        <p id="score-equation" class="${mismatch ? "equation bad" : "equation"}">${esc(scoreEquation(hole))}</p>
         ${attention ? `<p id="attention-note" class="hint attention-note"${inlineHidden}>This hole doesn't count yet. Add full swings.</p>` : ""}
         ${mismatch ? `<p id="score-warning" class="warning"${inlineHidden}>! ${esc(mismatchMessage(hole) ?? "")}</p>` : ""}
         ${mismatch && showSmartHint(hole) ? `<p id="score-hint" class="hint">${esc(REHIT_HINT)}</p>` : ""}

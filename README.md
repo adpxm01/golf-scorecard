@@ -1,6 +1,6 @@
 # Golf Scorecard
 
-Hole-by-hole scoring for a round at Pinewoods, built for an iPhone on the course.
+Hole-by-hole scoring for a round, built for an iPhone on the course.
 
 Scores stay in this browser. There is no account and no server. When the round is done, copy the 16-column CSV and paste it to Tiger.
 
@@ -10,6 +10,14 @@ Scores stay in this browser. There is no account and no server. When the round i
 2. Tap Share, then Add to Home Screen.
 3. Open it from the icon next time. After the first visit it still works with no signal.
 
+## Using it
+
+- Start screen: pick the date (today in the Philippines), the course and the tees, then tap Create Scorecard. A round in progress shows "Resume round". Starting a new round asks first.
+- Each hole, top to bottom in play order: tee shot, full swings, penalties, punch-out and missed green (only when they apply), chips, fringe putts, putts, score.
+- Full swings: every real swing, including the tee shot, re-tees and whiffs. Not chips, fringe putts, putts or penalty strokes. Shots to green = full swings + chips + fringe putts.
+- Undo and Redo are in the top bar. Clear hole and Clear round ask first, and Undo brings them back.
+
 ## Add a course
 
-Add an object to `COURSES` in `src/courses.ts`. Include 18 pars and a `csvName` with no comma.
+Add an object to `COURSES` in `src/courses.ts`. Include 18 pars, a `csvName` with no comma, `tees` (lowercase CSV value) and `teeName`.
+Courses typed in on the phone ("Type it myself") are saved in this browser and can be edited from the start screen.

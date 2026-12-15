@@ -300,8 +300,8 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .tee-btn {
   min-width: 0;
   width: 100%;
-  height: 52px;
-  min-height: 52px;
+  height: 48px;
+  min-height: 48px;
   padding: 0 2px;
   font-size: 15px;
   line-height: 1.1;
@@ -310,7 +310,7 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   overflow: hidden;
 }
 /* "Par 3 / none" keeps the same font size and button size as the other six; on narrow
-   phones it wraps to two lines ("Par 3 /" over "none") inside the same 52px button. */
+   phones it wraps to two lines ("Par 3 /" over "none") inside the same 48px button. */
 .tee-grid > .tee-none {
   white-space: normal;
   overflow-wrap: normal;
@@ -433,7 +433,17 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   font-size: 0.95rem;
   font-variant-numeric: tabular-nums;
 }
-.equation { margin-top: 6px; padding: 5px 12px; font-size: 0.9rem; }
+/* Score: label with the sum under it, big stepper on the right. */
+.score-label { flex-direction: column; align-items: flex-start; gap: 2px; }
+.score-label .equation {
+  margin: 0;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  font-size: 0.82rem;
+  line-height: 1.25;
+}
+.score-label .equation.bad { color: var(--amber); }
 .equation.bad { color: var(--amber); }
 .warning, .hint {
   margin-top: 8px;
@@ -959,7 +969,7 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .par-total { font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .par-grid {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
 }
 .par-cell {
@@ -1011,16 +1021,17 @@ textarea {
   .topar { font-size: 0.85rem; }
   .topar b { font-size: 1.15rem; }
   .history { gap: 2px; }
-  .par-grid { gap: 3px; }
-  .opt-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .par-grid { gap: 2px; }
+  /* Unboxed on narrow phones so six par cells stay >= 44px wide. */
+  .cc-form { padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+  .opt-fields { gap: 6px; }
 }
 
 @media (min-width: 440px) {
   .setup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 560px) {
-  .par-grid { grid-template-columns: repeat(18, minmax(0, 1fr)); }
-  .par-grid .back-nine { margin-left: 4px; }
+  .par-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); }
 }
 
 @media (prefers-color-scheme: dark) {
