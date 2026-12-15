@@ -1,0 +1,523 @@
+import { describe, expect, it } from "vitest";
+import {
+  COURSES,
+  courseFormFrom,
+  courseFromBuiltin,
+  courseFromCustom,
+  csvSafe,
+  customFromForm,
+  cyclePar,
+  emptyCourseForm,
+  parTotal,
+  teesCsv,
+  validateCourseForm,
+  validateStart,
+} from "./courses";
+import { LEGACY_CSV, LEGACY_SAVED_ROUND } from "./fixtures/legacy-round";
+import { canRedo, canUndo, createHistory, record, redo, replacePresent, undo } from "./history";
+import {
+  addPenalty,
+  buildCsv,
+  clearHole,
+  emptyHole,
+  emptyRound,
+  formulaScore,
+  girState,
+  isPlayed,
+  mismatchMessage,
+  needsAttention,
+  normalizeHole,
+  roundHasEntries,
+  setCount,
+  setPenaltyKind,
+  setTeeObMode,
+  shownSwings,
+  startSwings,
+  stepCount,
+  stepScore,
+  stepSwings,
+  summarize,
+  tapGir,
+  tapTee,
+  todayManila,
+  totalPenalties,
+  useCalculatedScore,
+} from "./logic";
+import {
+  COURSES_KEY,
+  loadCustomCourses,
+  loadState,
+  parseRound,
+  saveCustomCourses,
+  saveState,
+  STORAGE_KEY,
+  upsertCustomCourse,
+  type StorageLike,
+} from "./storage";
+import type { HoleDraft, RoundState } from "./types";
+
+const pinewoods = COURSES[0];
+const DATE = "2026-12-15";
+
+function memory(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+  };
+}
+
+function row(state: RoundState, index: number): string[] {
+  return buildCsv(state, state.course).split("\n")[index + 1].split(",");
+}
+
+describe("migration of a round saved by the live version (071dd7c)", () => {
+  it("loads and resumes with a byte-identical CSV", () => {
+    const state = parseRound(LEGACY_SAVED_ROUND, DATE)!;
+    expect(state).not.toBeNull();
+    expect(state.courseId).toBe("pinewoods");
+    expect(state.course.csvName).toBe("Pinewoods G&CC Baguio");
+    expect(state.current).toBe(8);
+    expect(buildCsv(state, state.course)).toBe(LEGACY_CSV);
+  });
+
+  it("derives swings = max(0, shots to green − chips − fringe putts)", () => {
+    const state = parseRound(LEGACY_SAVED_ROUND, DATE)!;
+    expect(state.draft[0]).toMatchObject({ shotsToGreen: 4, swings: 4, swingsSet: true });
+    expect(state.draft[2]).toMatchObject({ shotsToGreen: 4, chips: 1, fringePutts: 1, swings: 2 });
+    // Hole 4: old shots to green 1 is below chips 2 + fringe putts 1. Swings 0, shots to green kept.
+    expect(state.draft[3]).toMatchObject({ shotsToGreen: 1, chips: 2, fringePutts: 1, swings: 0 });
+    // Untouched holes stay fresh.
+    expect(state.draft[12]).toEqual(emptyHole());
+  });
+
+  it("keeps the old shots to green until swings, chips or fringe putts are edited", () => {
+    const state = parseRound(LEGACY_SAVED_ROUND, DATE)!;
+    const odd = state.draft[3];
+    expect(setCount(odd, "putts", 3).shotsToGreen).toBe(1);
+    expect(tapTee(4, odd, "F").shotsToGreen).toBe(1); // swingsSet already: no par − 2 bump
+    expect(stepCount(odd, "chips", 1).shotsToGreen).toBe(0 + 3 + 1);
+  });
+
+  it("saves and reloads a migrated round with the same CSV, and the save only adds fields", () => {
+    const store = memory();
+    const state = parseRound(LEGACY_SAVED_ROUND, DATE)!;
+    expect(saveState(state, store)).toBe(true);
+    const saved = JSON.parse(store.getItem(STORAGE_KEY)!);
+    const old = JSON.parse(LEGACY_SAVED_ROUND);
+    expect(saved.v).toBe(1);
+    for (const key of Object.keys(old)) expect(saved).toHaveProperty(key);
+    for (const key of Object.keys(old.draft[0])) expect(saved.draft[0]).toHaveProperty(key);
+    const again = loadState(store, DATE)!;
+    expect(buildCsv(again, again.course)).toBe(LEGACY_CSV);
+    expect(again).toEqual(state);
+  });
+
+  it("never throws on malformed data", () => {
+    const junk = [
+      "",
+      "null",
+      "[]",
+      "{",
+      JSON.stringify({ v: 2, draft: [] }),
+      JSON.stringify({ v: 1, draft: "x" }),
+      JSON.stringify({ v: 1, draft: Array(18).fill(null) }),
+      JSON.stringify({ v: 1, draft: Array(18).fill({ swings: "x", shotsToGreen: NaN, chips: -4, penalties: "x" }) }),
+      JSON.stringify({ v: 1, draft: Array(18).fill({}), course: { name: 5, pars: [1] } }),
+      JSON.stringify({ v: 1, draft: Array(18).fill({}), course: { name: "X", tees: "", pars: Array(18).fill(4) } }),
+    ];
+    for (const raw of junk) {
+      expect(() => parseRound(raw, DATE)).not.toThrow();
+      const state = parseRound(raw, DATE);
+      if (state) {
+        expect(state.course).toEqual(pinewoods);
+        expect(state.draft.every((hole) => typeof hole.swings === "number")).toBe(true);
+      }
+    }
+    const bad = { getItem: () => { throw new Error("blocked"); }, setItem: () => {}, removeItem: () => {} };
+    expect(loadState(bad, DATE)).toBeNull();
+    expect(loadCustomCourses(bad)).toEqual([]);
+  });
+
+  it("loads a v4 round with its course snapshot even if that course no longer exists", () => {
+    const custom = courseFromCustom({
+      id: "c-1",
+      name: "Camp John Hay, Baguio",
+      teeName: "White",
+      yards: null,
+      rating: 69.1,
+      slope: 121,
+      pars: Array(18).fill(4),
+    });
+    const round = emptyRound(DATE, custom);
+    round.draft[0] = tapTee(4, emptyHole(), "F");
+    const store = memory();
+    saveState(round, store);
+    const loaded = loadState(store, DATE)!;
+    expect(loaded.courseId).toBe("c-1");
+    expect(loaded.course).toEqual(custom);
+    expect(buildCsv(loaded, loaded.course)).toBe(buildCsv(round, custom));
+  });
+});
+
+describe("Rule A: full swings -> shots to green", () => {
+  it("shots to green = swings + chips + fringe putts, penalties not included", () => {
+    let hole = setCount(emptyHole(), "swings", 3);
+    hole = setCount(hole, "chips", 1);
+    hole = setCount(hole, "fringePutts", 1);
+    hole = addPenalty(hole);
+    expect(hole.shotsToGreen).toBe(5);
+    expect(totalPenalties(hole)).toBe(1);
+    expect(isPlayed(hole)).toBe(true);
+  });
+
+  it("a fresh hole stores swings 0 and shows par − 2 as a suggestion", () => {
+    const hole = emptyHole();
+    expect(hole.swings).toBe(0);
+    expect(hole.swingsSet).toBe(false);
+    expect(shownSwings(4, hole)).toBe(2);
+    expect(shownSwings(5, hole)).toBe(3);
+    expect(shownSwings(3, hole)).toBe(1);
+    // An empty hole exports exactly as before.
+    const round = emptyRound(DATE);
+    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,0,0,0,0,,0,0,,0,`);
+  });
+
+  it("the first tee shot tap starts swings at par − 2", () => {
+    const hole = tapTee(4, emptyHole(), "F");
+    expect(hole).toMatchObject({ tee: "F", swings: 2, swingsSet: true, shotsToGreen: 2, score: 2 });
+    expect(tapTee(5, emptyHole(), "-").swings).toBe(3);
+    expect(tapTee(3, emptyHole(), "-").swings).toBe(1);
+    // A second tee tap does not touch swings.
+    const changed = tapTee(4, setCount(hole, "swings", 4), "L");
+    expect(changed.swings).toBe(4);
+  });
+
+  it("the first swings +/− starts at par − 2, then applies the step", () => {
+    expect(stepSwings(4, emptyHole(), 1).swings).toBe(3);
+    expect(stepSwings(4, emptyHole(), -1).swings).toBe(1);
+    expect(stepSwings(5, emptyHole(), 1).swings).toBe(4);
+    const once = stepSwings(4, emptyHole(), 1);
+    expect(stepSwings(4, once, 1).swings).toBe(4);
+    // Down to 0 by hand stays 0; a later tee tap does not bump it again.
+    const zero = stepSwings(3, emptyHole(), -1);
+    expect(zero.swings).toBe(0);
+    expect(tapTee(3, zero, "F").swings).toBe(0);
+  });
+
+  it("GIR sets swings so shots to green = par − 2", () => {
+    expect(tapGir(4, emptyHole())).toMatchObject({ swings: 2, shotsToGreen: 2 });
+    expect(tapGir(5, emptyHole())).toMatchObject({ swings: 3, shotsToGreen: 3 });
+    const chipped = setCount(setCount(emptyHole(), "chips", 1), "putts", 1);
+    expect(tapGir(5, chipped)).toMatchObject({ swings: 2, shotsToGreen: 3 });
+    expect(girState(5, tapGir(5, chipped))).toBe("hit");
+    // Never below one swing.
+    expect(tapGir(3, setCount(emptyHole(), "chips", 2)).swings).toBe(1);
+  });
+
+  it("clearing the hole goes back to the fresh state", () => {
+    const hole = clearHole();
+    expect(hole).toEqual(emptyHole());
+    expect(hole.swingsSet).toBe(false);
+    expect(tapTee(4, hole, "F").swings).toBe(2);
+  });
+
+  it("never bumps swings or shots to green on OB re-tee or any penalty", () => {
+    let hole = tapTee(4, emptyHole(), "OB");
+    expect(hole.swings).toBe(2);
+    hole = setTeeObMode(hole, "OB-retee");
+    expect(hole.swings).toBe(2);
+    expect(hole.shotsToGreen).toBe(2);
+    hole = addPenalty(hole);
+    for (const kind of ["hazard", "unplayable", "OB-drop", "OB-retee", "lost-drop", "lost-rehit"] as const) {
+      hole = setPenaltyKind(hole, 0, kind);
+      expect(hole.swings).toBe(2);
+      expect(hole.shotsToGreen).toBe(2);
+    }
+  });
+});
+
+describe("Tiger's par-4 examples", () => {
+  it("OB re-tee: OB swing, re-tee, approach = 3 swings, +1, 2 putts -> 6", () => {
+    let hole = tapTee(4, emptyHole(), "OB");
+    hole = setTeeObMode(hole, "OB-retee");
+    hole = stepSwings(4, hole, 1); // Drey taps the re-tee swing himself
+    hole = setCount(hole, "putts", 2);
+    expect(hole).toMatchObject({ swings: 3, shotsToGreen: 3, score: 6, scoreManual: false });
+    const round = emptyRound(DATE);
+    round.draft[0] = hole;
+    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,6,2,3,1,OB,0,0,tee:OB-retee,0,`);
+  });
+
+  it("OB drop: OB swing, approach from the drop = 2 swings, +2, 2 putts -> 6", () => {
+    let hole = tapTee(4, emptyHole(), "OB"); // drop is the default
+    hole = setCount(hole, "putts", 2);
+    expect(hole).toMatchObject({ teeObMode: "OB-drop", swings: 2, shotsToGreen: 2, score: 6 });
+    const round = emptyRound(DATE);
+    round.draft[0] = hole;
+    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,6,2,2,2,OB,0,0,tee:OB-drop,0,`);
+  });
+});
+
+describe("Rule B: score", () => {
+  it("is calculated automatically, can be overridden, and flags the difference", () => {
+    let hole = tapTee(4, emptyHole(), "F");
+    hole = setCount(hole, "putts", 2);
+    expect(hole.score).toBe(4);
+    expect(mismatchMessage(hole)).toBeNull();
+    hole = stepScore(hole, 1);
+    expect(hole.score).toBe(5);
+    expect(hole.scoreManual).toBe(true);
+    expect(mismatchMessage(hole)).toContain("4");
+    // CSV exports the shown score.
+    const round = emptyRound(DATE);
+    round.draft[0] = hole;
+    expect(row(round, 0)[6]).toBe("5");
+    hole = useCalculatedScore(hole);
+    expect(hole.score).toBe(formulaScore(hole));
+    expect(mismatchMessage(hole)).toBeNull();
+  });
+
+  it("keeps the B2 rule: a needs-checking hole exports a blank score", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = setCount(emptyHole(), "putts", 2);
+    expect(needsAttention(round.draft[0])).toBe(true);
+    expect(row(round, 0)[6]).toBe("");
+  });
+});
+
+describe("Rule C: up-and-downs X/Y", () => {
+  const hole = (swings: number, chips: number, putts: number, extra: Partial<HoleDraft> = {}): HoleDraft => {
+    let h = setCount(setCount(setCount(emptyHole(), "swings", swings), "chips", chips), "putts", putts);
+    if (extra.penalties) h = { ...h, penalties: extra.penalties };
+    return normalizeHole(h);
+  };
+
+  it("attempts = played, scored, green missed; made = score <= par", () => {
+    const round = emptyRound(DATE); // pars 4 4 4 4 4 3 5 ...
+    round.draft[0] = hole(2, 1, 1); // GIR miss (3 to green), score 4 = par -> made
+    round.draft[1] = hole(2, 1, 2); // miss, score 5 -> attempt only
+    round.draft[2] = hole(2, 0, 2); // GIR hit -> not an attempt
+    round.draft[3] = hole(3, 0, 1); // miss, score 4 -> made (no chip needed)
+    round.draft[4] = stepScore(hole(3, 0, 1), -4); // played, score 0 -> not an attempt
+    round.draft[5] = hole(1, 0, 2, { penalties: [{ shot: "2nd", kind: "hazard" }] }); // par 3, miss via penalty, score 4
+    round.draft[6] = setCount(emptyHole(), "putts", 2); // not played
+    const summary = summarize(round, pinewoods);
+    expect(summary.upAndDownAttempts).toBe(4);
+    expect(summary.upAndDowns).toBe(2);
+  });
+
+  it("is 0/0 for an empty round", () => {
+    const summary = summarize(emptyRound(DATE), pinewoods);
+    expect([summary.upAndDowns, summary.upAndDownAttempts]).toEqual([0, 0]);
+  });
+});
+
+describe("undo / redo / clear history", () => {
+  it("records edits, undoes and redoes them, and drops redo after a new edit", () => {
+    let h = createHistory(1);
+    expect(canUndo(h)).toBe(false);
+    h = record(h, 2);
+    h = record(h, 3);
+    expect(h.present).toBe(3);
+    h = undo(h);
+    expect(h.present).toBe(2);
+    expect(canRedo(h)).toBe(true);
+    h = redo(h);
+    expect(h.present).toBe(3);
+    h = undo(undo(h));
+    expect(h.present).toBe(1);
+    expect(undo(h)).toBe(h);
+    h = record(h, 9);
+    expect(canRedo(h)).toBe(false);
+    expect(redo(h)).toBe(h);
+  });
+
+  it("caps the history at 100 steps", () => {
+    let h = createHistory(0);
+    for (let i = 1; i <= 150; i += 1) h = record(h, i);
+    expect(h.past).toHaveLength(100);
+    let steps = 0;
+    while (canUndo(h)) {
+      h = undo(h);
+      steps += 1;
+    }
+    expect(steps).toBe(100);
+    expect(h.present).toBe(50);
+  });
+
+  it("moving between holes is not a step", () => {
+    let h = createHistory({ n: 1, at: 0 });
+    h = record(h, { n: 2, at: 0 });
+    h = replacePresent(h, { ...h.present, at: 5 });
+    expect(h.past).toHaveLength(1);
+    h = undo(h);
+    expect(h.present).toEqual({ n: 1, at: 0 });
+  });
+
+  it("undo restores a cleared hole and a cleared round", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = setCount(tapTee(4, emptyHole(), "F"), "putts", 2);
+    round.draft[1] = tapTee(4, emptyHole(), "L");
+    let h = createHistory(round);
+    const clearedHole = { ...round, draft: round.draft.map((hole, i) => (i === 0 ? clearHole() : hole)) };
+    h = record(h, clearedHole);
+    expect(h.present.draft[0]).toEqual(emptyHole());
+    h = undo(h);
+    expect(buildCsv(h.present, h.present.course)).toBe(buildCsv(round, round.course));
+    const clearedRound = { ...emptyRound(round.date, round.course), courseId: round.courseId };
+    h = record(h, clearedRound);
+    expect(roundHasEntries(h.present)).toBe(false);
+    h = undo(h);
+    expect(h.present).toBe(round);
+    expect(roundHasEntries(h.present)).toBe(true);
+  });
+});
+
+describe("start screen validation", () => {
+  it("needs a real date, a course, 18 pars and a tee name", () => {
+    expect(validateStart(DATE, pinewoods, "Blue")).toEqual({});
+    expect(validateStart("", pinewoods, "Blue").date).toBeTruthy();
+    expect(validateStart("2026-02-30", pinewoods, "Blue").date).toBeTruthy();
+    expect(validateStart(DATE, null, "Blue").name).toBeTruthy();
+    expect(validateStart(DATE, pinewoods, "  ").tee).toBeTruthy();
+    expect(validateStart(DATE, pinewoods, ",").tee).toBeTruthy();
+    expect(validateStart(DATE, { ...pinewoods, pars: pinewoods.pars.slice(0, 17) }, "Blue").pars).toBeTruthy();
+  });
+
+  it("checks the typed-in course form", () => {
+    const form = emptyCourseForm();
+    expect(form.pars).toEqual(Array(18).fill(4));
+    expect(parTotal(form.pars)).toBe(72);
+    let errors = validateCourseForm(form);
+    expect(errors.name).toBeTruthy();
+    expect(errors.tee).toBeTruthy();
+    expect(errors.pars).toBeUndefined();
+    errors = validateCourseForm({ ...form, name: "Baguio CC", teeName: "White" });
+    expect(errors).toEqual({});
+    expect(validateCourseForm({ ...form, name: "A", teeName: "B", yards: "abc" }).yards).toBeTruthy();
+    expect(validateCourseForm({ ...form, name: "A", teeName: "B", yards: "6100.5" }).yards).toBeTruthy();
+    expect(validateCourseForm({ ...form, name: "A", teeName: "B", rating: "70.4", slope: "131" })).toEqual({});
+    expect(validateCourseForm({ ...form, name: "A", teeName: "B", slope: "300" }).slope).toBeTruthy();
+    expect(validateCourseForm({ ...form, name: "A", teeName: "B", pars: Array(17).fill(4) }).pars).toBeTruthy();
+  });
+
+  it("par cells cycle 4 -> 5 -> 3 -> 4", () => {
+    expect(cyclePar(4)).toBe(5);
+    expect(cyclePar(5)).toBe(3);
+    expect(cyclePar(3)).toBe(4);
+  });
+});
+
+describe("custom courses", () => {
+  const form = {
+    ...emptyCourseForm(),
+    name: "  Baguio Country Club,  Baguio ",
+    teeName: " White, Men ",
+    yards: "6012",
+    rating: "70.2",
+    slope: "128",
+  };
+  form.pars = form.pars.map((par, i) => (i === 3 ? 3 : i === 7 ? 5 : par));
+
+  it("saves, loads and edits a course", () => {
+    const store = memory();
+    const course = customFromForm(form, "c-100")!;
+    expect(course).toEqual({
+      id: "c-100",
+      name: "Baguio Country Club, Baguio",
+      teeName: "White, Men",
+      yards: 6012,
+      rating: 70.2,
+      slope: 128,
+      pars: form.pars,
+    });
+    expect(saveCustomCourses(upsertCustomCourse([], course), store)).toBe(true);
+    expect(store.getItem(COURSES_KEY)).toBeTruthy();
+    const loaded = loadCustomCourses(store);
+    expect(loaded).toEqual([course]);
+
+    const edit = { ...courseFormFrom(loaded[0]), slope: "", yards: "" };
+    expect(edit.id).toBe("c-100");
+    const edited = customFromForm(edit, "ignored")!;
+    expect(edited.id).toBe("c-100");
+    const list = upsertCustomCourse(loaded, edited);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ slope: null, yards: null, rating: 70.2 });
+    expect(customFromForm({ ...form, name: "" }, "x")).toBeNull();
+  });
+
+  it("skips junk in saved courses", () => {
+    const store = memory();
+    store.setItem(COURSES_KEY, JSON.stringify({ v: 1, courses: [null, { id: "x" }, { id: "y", name: "Y", teeName: "T", pars: Array(18).fill(4) }] }));
+    expect(loadCustomCourses(store).map((c) => c.id)).toEqual(["y"]);
+    store.setItem(COURSES_KEY, "nope");
+    expect(loadCustomCourses(store)).toEqual([]);
+  });
+
+  it("a round keeps its own course snapshot when the saved course is edited later", () => {
+    const course = customFromForm(form, "c-100")!;
+    const round = emptyRound(DATE, courseFromCustom(course));
+    const before = buildCsv(round, round.course);
+    course.pars[0] = 5;
+    course.name = "Renamed";
+    expect(buildCsv(round, round.course)).toBe(before);
+    expect(round.course.pars[0]).toBe(4);
+  });
+});
+
+describe("CSV course / tees / yards values", () => {
+  it("built-in Pinewoods with the default Blue tees is unchanged", () => {
+    const course = courseFromBuiltin(pinewoods, "Blue");
+    expect(course).toEqual(pinewoods);
+    expect(row(emptyRound(DATE, course), 0).slice(0, 4)).toEqual([DATE, "Pinewoods G&CC Baguio", "blue", "5557"]);
+    expect(courseFromBuiltin(pinewoods, " BLUE ").yards).toBe(5557);
+  });
+
+  it("built-in with another tee name: tees from the name, yards left blank", () => {
+    const course = courseFromBuiltin(pinewoods, "White");
+    expect(row(emptyRound(DATE, course), 0).slice(0, 4)).toEqual([DATE, "Pinewoods G&CC Baguio", "white", ""]);
+  });
+
+  it("custom course: commas removed, tee lowercased, yards or blank; rating/slope never exported", () => {
+    const course = courseFromCustom({
+      id: "c-1",
+      name: "Baguio Country Club, Baguio",
+      teeName: " White, Men ",
+      yards: 6012,
+      rating: 70.2,
+      slope: 128,
+      pars: Array(18).fill(4),
+    });
+    const csv = buildCsv(emptyRound(DATE, course), course);
+    expect(csv.split("\n")[1]).toBe(`${DATE},Baguio Country Club Baguio,white men,6012,1,4,0,0,0,0,,0,0,,0,`);
+    expect(csv).not.toContain("70.2");
+    expect(csv).not.toContain("128");
+    const noYards = courseFromCustom({ ...course, teeName: "Red", yards: null, rating: null, slope: null } as never);
+    expect(row(emptyRound(DATE, noYards), 0).slice(1, 4)).toEqual(["Baguio Country Club Baguio", "red", ""]);
+    expect(row(emptyRound(DATE, noYards), 0)).toHaveLength(16);
+    expect(csvSafe("a,b,,c")).toBe("abc");
+    expect(teesCsv("  Blue ")).toBe("blue");
+  });
+});
+
+describe("Manila default date", () => {
+  it("uses UTC+8 whatever the device zone", () => {
+    expect(todayManila(new Date("2026-12-14T15:59:59Z"))).toBe("2026-12-14");
+    expect(todayManila(new Date("2026-12-14T16:00:00Z"))).toBe("2026-12-15");
+    expect(todayManila(new Date("2026-12-31T16:30:00Z"))).toBe("2027-01-01");
+    expect(todayManila(new Date("2024-02-28T20:00:00Z"))).toBe("2024-02-29");
+  });
+});
+
+describe("start swings helper", () => {
+  it("is a no-op once swings are set", () => {
+    const hole = setCount(emptyHole(), "swings", 5);
+    expect(startSwings(4, hole)).toBe(hole);
+  });
+});

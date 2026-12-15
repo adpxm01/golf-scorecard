@@ -1,4 +1,4 @@
-import { COURSES } from "./courses";
+import { courseById } from "./courses";
 import type {
   ApproachMiss,
   CountField,
@@ -17,10 +17,12 @@ export const CSV_HEADER =
   "date,course,tees,yards,hole,par,score,putts,shots_to_green,penalties,tee_shot,chips,fringe_putts,penalty_details,recovery,approach_miss";
 
 export const REHIT_HINT =
-  "Re-teeing or re-hitting is +1 because that extra swing is already in Shots to green.";
+  "Re-teeing or re-hitting is +1 because that extra swing is already in Full swings.";
 
 export const LIMITS: Record<CountField | "score", readonly [number, number]> = {
-  shotsToGreen: [0, 15],
+  swings: [0, 15],
+  /** swings + chips + fringe putts at their maximums. */
+  shotsToGreen: [0, 29],
   chips: [0, 8],
   fringePutts: [0, 6],
   putts: [0, 8],
@@ -57,6 +59,18 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/**
+ * Today's date in the Philippines (Asia/Manila, UTC+8, no daylight saving), whatever zone the
+ * phone or PC is set to.
+ */
+export function todayManila(now = new Date()): string {
+  const manila = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  const year = manila.getUTCFullYear();
+  const month = String(manila.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(manila.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function todayLocal(now = new Date()): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, "0");
@@ -70,6 +84,8 @@ export function emptyHole(): HoleDraft {
     teeObMode: "OB-drop",
     penalties: [],
     recovery: [],
+    swings: 0,
+    swingsSet: false,
     shotsToGreen: 0,
     approachMiss: null,
     chips: 0,
@@ -80,9 +96,12 @@ export function emptyHole(): HoleDraft {
   };
 }
 
-export function emptyRound(date: string, courseId = COURSES[0].id): RoundState {
+/** A fresh round. Pass a built-in id (default Pinewoods) or a course snapshot. */
+export function emptyRound(date: string, course: string | Course = courseById("").id): RoundState {
+  const snapshot = typeof course === "string" ? courseById(course) : course;
   return {
-    courseId,
+    courseId: typeof course === "string" ? snapshot.id : course.id,
+    course: { ...snapshot, pars: snapshot.pars.slice() },
     date,
     draft: Array.from({ length: 18 }, () => emptyHole()),
     current: 0,
@@ -271,13 +290,86 @@ export function toggleApproach(hole: HoleDraft, miss: ApproachMiss): HoleDraft {
   return { ...hole, approachMiss: hole.approachMiss === miss ? null : miss };
 }
 
+/** Rule A: shots to green = swings + chips + fringe putts (penalty strokes not included). */
+export function shotsToGreenOf(hole: Pick<HoleDraft, "swings" | "chips" | "fringePutts">): number {
+  const [min, max] = LIMITS.shotsToGreen;
+  return clamp(hole.swings + hole.chips + hole.fringePutts, min, max);
+}
+
+/** Recompute the stored shots to green from its parts. Called whenever swings, chips or fringe putts change. */
+function syncShots(hole: HoleDraft): HoleDraft {
+  return { ...hole, shotsToGreen: shotsToGreenOf(hole) };
+}
+
 export function setCount(hole: HoleDraft, field: CountField, value: number): HoleDraft {
   const [min, max] = LIMITS[field];
-  return syncScore({ ...hole, [field]: clamp(Math.round(value), min, max) });
+  const n = clamp(Math.round(value), min, max);
+  if (field === "putts") return syncScore({ ...hole, putts: n });
+  if (field === "shotsToGreen") {
+    // Older entry point: set swings so that shots to green comes out at n.
+    const [smin, smax] = LIMITS.swings;
+    const swings = clamp(n - hole.chips - hole.fringePutts, smin, smax);
+    return syncScore(syncShots({ ...hole, swings, swingsSet: true }));
+  }
+  if (field === "swings") return syncScore(syncShots({ ...hole, swings: n, swingsSet: true }));
+  return syncScore(syncShots({ ...hole, [field]: n }));
+}
+
+/** The swings stepper's starting value: par − 2 (never below 0). */
+export function startingSwings(par: number): number {
+  const [min, max] = LIMITS.swings;
+  return clamp(par - 2, min, max);
+}
+
+/** What the swings stepper shows: the real count, or par − 2 greyed on a fresh hole. */
+export function shownSwings(par: number, hole: HoleDraft): number {
+  return hole.swingsSet ? hole.swings : startingSwings(par);
+}
+
+/**
+ * First interaction on a fresh hole (tee shot, swings +/− or GIR): swings start at par − 2.
+ * After that swings only change when Drey taps them. Nothing else ever moves swings:
+ * not a re-tee, not a penalty (Drey taps what he actually hit).
+ */
+export function startSwings(par: number, hole: HoleDraft): HoleDraft {
+  if (hole.swingsSet) return hole;
+  return syncScore(syncShots({ ...hole, swings: startingSwings(par), swingsSet: true }));
+}
+
+/** Tee shot tap: start swings at par − 2 on a fresh hole, then set the tee (penalties follow as before). */
+export function tapTee(par: number, hole: HoleDraft, tee: TeeShot): HoleDraft {
+  return setTee(startSwings(par, hole), tee);
+}
+
+/** Swings +/−: on a fresh hole start from par − 2, then apply the step. */
+export function stepSwings(par: number, hole: HoleDraft, delta: number): HoleDraft {
+  const started = startSwings(par, hole);
+  return setCount(started, "swings", started.swings + delta);
+}
+
+/** Swings for a green in regulation: shots to green = par − 2 given the chips and fringe putts. */
+export function girSwings(par: number, hole: HoleDraft): number {
+  const [, max] = LIMITS.swings;
+  return clamp(par - 2 - hole.chips - hole.fringePutts, 1, max);
+}
+
+/** "On in regulation" quick tap. */
+export function tapGir(par: number, hole: HoleDraft): HoleDraft {
+  return setCount(startSwings(par, hole), "swings", girSwings(par, hole));
 }
 
 export function stepCount(hole: HoleDraft, field: CountField, delta: number): HoleDraft {
   return setCount(hole, field, hole[field] + delta);
+}
+
+/** True when nothing at all is entered on the hole (the remembered OB mode does not count). */
+export function isEmptyHole(hole: HoleDraft): boolean {
+  return !isPlayed(hole) && !needsAttention(hole) && hole.score === 0 && hole.swings === 0;
+}
+
+/** A round with anything entered on any hole. */
+export function roundHasEntries(state: RoundState): boolean {
+  return state.draft.some((hole) => !isEmptyHole(hole));
 }
 
 export function stepScore(hole: HoleDraft, delta: number): HoleDraft {
@@ -321,7 +413,7 @@ export function buildCsv(state: RoundState, course: Course): string {
       state.date,
       course.csvName,
       course.tees,
-      String(course.yards),
+      course.yards === null ? "" : String(course.yards),
       String(index + 1),
       String(par),
       needsAttention(hole) ? "" : String(hole.score),
@@ -360,7 +452,10 @@ export interface Summary {
   chips: number;
   fringePutts: number;
   twoChipHoles: number;
+  /** Up-and-downs made (X in "X/Y"). See summarize. */
   upAndDowns: number;
+  /** Up-and-down attempts (Y in "X/Y"). */
+  upAndDownAttempts: number;
   punchOuts: number;
   punchAfterTee: number;
   punchAfterSecond: number;
@@ -391,6 +486,7 @@ export function summarize(state: RoundState, course: Course): Summary {
     fringePutts: 0,
     twoChipHoles: 0,
     upAndDowns: 0,
+    upAndDownAttempts: 0,
     punchOuts: 0,
     punchAfterTee: 0,
     punchAfterSecond: 0,
@@ -447,7 +543,13 @@ export function summarize(state: RoundState, course: Course): Summary {
 
     const shortGame = shortGameShots(hole);
     if (gir === "miss" && shortGame >= 2) summary.twoChipHoles += 1;
-    if (gir === "miss" && shortGame >= 1 && shortGame + hole.putts <= 2) summary.upAndDowns += 1;
+    // Up-and-downs (Rule C): attempts Y = played holes (shots_to_green >= 1) with a score, where
+    // the green was missed in regulation (girState "miss"); made X = those attempts finished with
+    // total strokes (score) <= par.
+    if (hasScore(hole) && gir === "miss") {
+      summary.upAndDownAttempts += 1;
+      if (hole.score <= par) summary.upAndDowns += 1;
+    }
   });
 
   summary.vsPar = summary.score - summary.parPlayed;
@@ -486,15 +588,38 @@ export function normalizeHole(value: unknown): HoleDraft {
   const approachMiss = APPROACHES.has(raw.approachMiss as ApproachMiss)
     ? (raw.approachMiss as ApproachMiss)
     : null;
+  const chips = finiteInt(raw.chips, LIMITS.chips);
+  const fringePutts = finiteInt(raw.fringePutts, LIMITS.fringePutts);
+  const hasStoredShots = typeof raw.shotsToGreen === "number" && Number.isFinite(raw.shotsToGreen);
+  const storedShots = finiteInt(raw.shotsToGreen, LIMITS.shotsToGreen);
+  let swings: number;
+  let swingsSet: boolean;
+  let shotsToGreen: number;
+  if (typeof raw.swings === "number" && Number.isFinite(raw.swings)) {
+    // Saved by v4: swings is stored. Shots to green is stored too (normally swings + chips +
+    // fringe putts; a migrated hole that was never edited keeps its old value).
+    swings = finiteInt(raw.swings, LIMITS.swings);
+    swingsSet = raw.swingsSet === true || swings > 0;
+    shotsToGreen = hasStoredShots ? storedShots : shotsToGreenOf({ swings, chips, fringePutts });
+  } else {
+    // Saved by v1-v3 (no swings): swings = max(0, shotsToGreen − chips − fringePutts). The old
+    // stored shots to green stays the source of truth until swings, chips or fringe putts are
+    // edited, so the CSV of an old round is byte-identical.
+    swings = clamp(storedShots - chips - fringePutts, LIMITS.swings[0], LIMITS.swings[1]);
+    swingsSet = storedShots > 0;
+    shotsToGreen = storedShots;
+  }
   const base: HoleDraft = {
     tee,
     teeObMode,
     penalties: parsePenalties(raw.penalties),
     recovery,
-    shotsToGreen: finiteInt(raw.shotsToGreen, LIMITS.shotsToGreen),
+    swings,
+    swingsSet,
+    shotsToGreen,
     approachMiss,
-    chips: finiteInt(raw.chips, LIMITS.chips),
-    fringePutts: finiteInt(raw.fringePutts, LIMITS.fringePutts),
+    chips,
+    fringePutts,
     putts: finiteInt(raw.putts, LIMITS.putts),
     score: finiteInt(raw.score, LIMITS.score),
     scoreManual: raw.scoreManual === true,
