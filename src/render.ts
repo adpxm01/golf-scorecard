@@ -352,18 +352,20 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
       ${recoveryBlock(hole, helpOpen, options.recoveryOpen)}
       ${showApproachMiss(par, hole) ? approachBlock(hole) : ""}
 
-      <div class="row">
-        <div class="row-label">
-          <h3 class="label">Chips</h3>
-          ${helpButton("chips", helpOpen, "Chips and fringe putts")}
+      <div class="sg-pair">
+        <div class="row">
+          <div class="row-label">
+            <h3 class="label">Chips</h3>
+            ${helpButton("chips", helpOpen, "Chips and fringe putts")}
+          </div>
+          ${stepper("chips", hole.chips, LIMITS.chips[0], LIMITS.chips[1], "Chips")}
         </div>
-        ${stepper("chips", hole.chips, LIMITS.chips[0], LIMITS.chips[1], "Chips")}
+        <div class="row">
+          <div class="row-label"><h3 class="label">Fringe putts</h3></div>
+          ${stepper("fringePutts", hole.fringePutts, LIMITS.fringePutts[0], LIMITS.fringePutts[1], "Fringe putts")}
+        </div>
       </div>
       ${helpText("chips", helpOpen, CHIPS_HELP)}
-      <div class="row">
-        <div class="row-label"><h3 class="label">Fringe putts</h3></div>
-        ${stepper("fringePutts", hole.fringePutts, LIMITS.fringePutts[0], LIMITS.fringePutts[1], "Fringe putts")}
-      </div>
       <div class="row">
         <div class="row-label"><h3 class="label">Putts</h3></div>
         ${stepper("putts", hole.putts, LIMITS.putts[0], LIMITS.putts[1], "Putts", "stepper-putts")}

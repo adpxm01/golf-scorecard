@@ -1042,6 +1042,37 @@ textarea {
   .opt-fields { gap: 6px; }
 }
 
+/* ---------- Hole screen on small phones (below 390px wide) ---------- */
+@media (max-width: 389px) {
+  /* Hole screen, tighter so a clean hole's Next button fits a 320x568 screen.
+     Every tap target stays >= 44px. */
+  .topbar-inner { padding-top: 2px; padding-bottom: 2px; }
+  .wrap { padding-top: 4px; }
+  .card { margin-bottom: 8px; }
+  .hole-card { padding: 6px 10px 4px; }
+  .tee-grid { row-gap: 4px; }
+  .hole-card > .sec-label { margin-bottom: 4px; font-size: 0.95rem; }
+  .tee-btn { height: 44px; min-height: 44px; }
+  .row { margin-top: 4px; }
+  .step-btn { width: 44px; height: 44px; min-height: 44px; flex-basis: 44px; }
+  .pair-row { margin-top: 4px; }
+  .gir-btn, .add-pen-btn { min-height: 44px; }
+  .label { font-size: 0.95rem; }
+  /* Chips and Fringe putts side by side, label over stepper. */
+  .sg-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
+  .sg-pair > .row { flex-direction: column; align-items: stretch; gap: 0; margin-top: 0; }
+  .sg-pair .row-label { min-height: 20px; }
+  .sg-pair .help-btn { margin: -12px 0; }
+  .sg-pair .stepper { justify-content: space-between; gap: 4px; }
+  .score-block { margin-top: 4px; }
+  .score-label .equation { font-size: 0.74rem; line-height: 1.2; }
+  .stepper-lg .step-btn { width: 46px; height: 46px; min-height: 46px; flex-basis: 46px; }
+  .stepper-lg .step-value { font-size: 2.2rem; }
+  .nav { margin-top: 6px; gap: 8px; }
+  .nav-btn { min-height: 48px; }
+  .clear-hole-btn { margin-top: 2px; }
+}
+
 @media (min-width: 440px) {
   .setup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
