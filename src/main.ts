@@ -74,6 +74,9 @@ let pendingMove: PendingMove = null;
 let exportOpen = false;
 let confirm: ConfirmKind = null;
 let recoveryOpen = false;
+/** N1: when a leave-check panel button last moved on (performance.now()); see the click guard. */
+let panelClosedAt = Number.NEGATIVE_INFINITY;
+const PANEL_GUARD_MS = 400;
 /** The course picked in the hole screen's Course select, waiting for "Change course?". */
 let pendingCourse: Course | null = null;
 
@@ -473,6 +476,20 @@ function startAction(action: string, control: HTMLElement): boolean {
   return false;
 }
 
+/* N1: a double-tap on a leave-check panel button must not carry through to whatever lands
+   under the finger on the next screen (Next hole, a strip box, a tee button). For a short
+   moment after the panel moves on, every click in the app is swallowed (capture phase, so it
+   runs before any other handler). A deliberate tap a moment later works as usual. */
+app.addEventListener(
+  "click",
+  (event) => {
+    if (performance.now() - panelClosedAt >= PANEL_GUARD_MS) return;
+    event.preventDefault();
+    event.stopPropagation();
+  },
+  true,
+);
+
 app.addEventListener("click", (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
@@ -569,24 +586,28 @@ app.addEventListener("click", (event) => {
   }
   if (action === "use-calculated-next") {
     pendingMove = null;
+    panelClosedAt = performance.now();
     updateCurrent(useCalculatedScore(hole));
     finishMove(move ?? state.current + 1);
     return;
   }
   if (action === "holed-out-next") {
     pendingMove = null;
+    panelClosedAt = performance.now();
     updateCurrent(holedOut(hole));
     finishMove(move ?? state.current + 1);
     return;
   }
   if (action === "clear-hole-next") {
     pendingMove = null;
+    panelClosedAt = performance.now();
     updateCurrent(clearHole());
     finishMove(move ?? state.current + 1);
     return;
   }
   if (action === "keep-score") {
     pendingMove = null;
+    panelClosedAt = performance.now();
     finishMove(move ?? state.current + 1);
     return;
   }
