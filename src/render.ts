@@ -20,6 +20,7 @@ import {
 import {
   APPROACH_OPTIONS,
   buildCsv,
+  countsAsPlayed,
   coursePar,
   girSwings,
   isEmptyHole,
@@ -27,6 +28,7 @@ import {
   LIMITS,
   mismatchMessage,
   needsAttention,
+  needsPutts,
   PENALTY_OPTIONS,
   REHIT_HINT,
   roundHasEntries,
@@ -189,7 +191,7 @@ function startScreen(options: RenderOptions): string {
 
 function resumeCard(state: RoundState): string {
   const toPar = scoreToPar(state, state.course);
-  const played = state.draft.filter(isPlayed).length;
+  const played = state.draft.filter(countsAsPlayed).length;
   const where = toPar.thru ? `${formatToPar(toPar.diff)} thru ${toPar.thru}` : `${played} of 18 holes entered`;
   return `<section class="card resume-card" aria-label="Round in progress">
       <h2 class="card-title">Round in progress</h2>
@@ -371,7 +373,13 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
           </div>
           ${stepper("score", hole.score, LIMITS.score[0], LIMITS.score[1], "Score", "stepper-lg")}
         </div>
-        ${attention ? `<p id="attention-note" class="hint attention-note"${inlineHidden}>This hole doesn't count yet. Add full swings.</p>` : ""}
+        ${
+          attention
+            ? `<p id="attention-note" class="hint attention-note"${inlineHidden}>${
+                needsPutts(hole) ? "Doesn't count yet: add putts, or set the score if you holed out." : "This hole doesn't count yet. Add full swings."
+              }</p>`
+            : ""
+        }
         ${mismatch ? `<p id="score-warning" class="warning"${inlineHidden}>! ${esc(mismatchMessage(hole) ?? "")}</p>` : ""}
         ${mismatch && showSmartHint(hole) ? `<p id="score-hint" class="hint">${esc(REHIT_HINT)}</p>` : ""}
         ${mismatch ? `<button type="button" class="tap add-btn" data-action="use-calculated"${inlineHidden}>Use calculated score</button>` : ""}
@@ -508,7 +516,8 @@ function checkPanel(check: LeaveCheck, hole: HoleDraft): string {
   if (check.kind === "attention") {
     return `<div class="check-panel" role="alert">
         <p class="check-text">${esc(attentionMessage(check.hole, hole))}</p>
-        <p class="check-sub">It won't count until it has full swings.</p>
+        <p class="check-sub">${needsPutts(hole) ? "It won't count until then." : "It won't count until it has full swings."}</p>
+        ${needsPutts(hole) ? `<button type="button" class="tap" data-action="holed-out-next">I holed out: score ${check.calculated}</button>` : ""}
         <button type="button" class="tap primary" data-action="clear-hole-next">Clear this hole</button>
         ${offerCalculated(check) ? `<button type="button" class="tap" data-action="use-calculated-next">Use calculated score (${check.calculated})</button>` : ""}
         <button type="button" class="tap" data-action="keep-score">Keep it</button>
@@ -637,7 +646,7 @@ function summaryCard(
         ${stat("Punch-outs", String(summary.punchOuts), `After tee shot ${summary.punchAfterTee} · After 2nd shot or later ${summary.punchAfterSecond}`, true)}
         ${stat("Penalty strokes", String(summary.penaltyStrokes), `${summary.teePenaltyStrokes} tee · ${summary.otherPenaltyStrokes} other`, true)}
       </div>
-      <p class="help ud-note">Up-and-downs: missed greens where you still made par or better.</p>
+      <p class="help ud-note">Up-and-downs: missed green, then chip or fringe putt, then at most 2 more strokes (chips + fringe putts + putts &le; 2).</p>
       <div class="tiger">
         <h3>Tiger 5</h3>
         <p class="help">4 of 5 tracked. Bogeys from inside 150 yd are not logged yet.</p>
@@ -669,13 +678,13 @@ const TONE_WORDS: Record<string, string> = {
 /** Strip box. needsScore: red "needs" tone + "!". needsAttention: neutral colour + "!". */
 function holeCell(hole: HoleDraft, par: number, index: number, current: boolean): string {
   const tone = holeTone(hole, par);
-  const played = isPlayed(hole);
+  const played = countsAsPlayed(hole);
   const check = needsAttention(hole);
   const status =
     tone === "needs"
       ? TONE_WORDS.needs
       : check
-        ? "needs checking, no shots to green"
+        ? `needs checking, ${needsPutts(hole) ? "no putts" : "no shots to green"}`
         : played
           ? `score ${hole.score}, ${TONE_WORDS[tone]}`
           : "not played yet";

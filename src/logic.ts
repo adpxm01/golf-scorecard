@@ -137,10 +137,30 @@ export function formulaScore(hole: HoleDraft): number {
   return hole.shotsToGreen + totalPenalties(hole) + hole.putts;
 }
 
-function syncScore(hole: HoleDraft): HoleDraft {
+/** A played hole with no putts: it was holed out from off the green, or putts are still to come. */
+function noPutts(hole: HoleDraft): boolean {
+  return isPlayed(hole) && hole.putts === 0;
+}
+
+/**
+ * A score Drey set himself that equals the formula. Only possible on a played hole with 0 putts
+ * (see holedOut): that is how a hole-out is confirmed.
+ */
+function isConfirmedHoleOut(hole: HoleDraft): boolean {
+  return hole.scoreManual && hole.score === formulaScore(hole) && noPutts(hole);
+}
+
+/**
+ * Keep the score in step with the formula after an edit (`prev` is the hole before the edit).
+ * An automatic score always follows the formula. A manual score that differs is kept (the
+ * mismatch check flags it). A manual score equal to the formula stays manual only on a played
+ * 0-putt hole (a confirmed hole-out, see holedOut); a confirmed hole-out keeps following the
+ * formula on later edits.
+ */
+function syncScore(hole: HoleDraft, prev: HoleDraft): HoleDraft {
   const expected = formulaScore(hole);
-  if (!hole.scoreManual || hole.score === expected) {
-    return { ...hole, score: expected, scoreManual: false };
+  if (!hole.scoreManual || hole.score === expected || isConfirmedHoleOut(prev)) {
+    return { ...hole, score: expected, scoreManual: hole.scoreManual && noPutts(hole) };
   }
   return hole;
 }
@@ -157,17 +177,34 @@ function syncScore(hole: HoleDraft): HoleDraft {
  * out of score totals, vs par, Out/In and "thru" (see hasScore()).
  *
  * A hole that is NOT played but has something entered (a score, putts, a penalty, a tee choice...)
- * is flagged by needsAttention(), so it is never dropped without a warning.
+ * is flagged by needsAttention(), so it is never dropped without a warning. So is a played hole
+ * with 0 putts and no score typed by hand (see needsPutts).
+ *
+ * isPlayed() is only the raw "has a shot to the green" test. Every count, total and stat uses
+ * countsAsPlayed() (played and not flagged by needsAttention).
  */
 export function isPlayed(hole: HoleDraft): boolean {
   return hole.shotsToGreen >= 1;
 }
 
 /**
- * "Needs attention": a hole that is NOT played (shotsToGreen 0) but has a score above 0 or any
- * other entry: putts, chips, fringe putts, a penalty, a punch-out, an approach miss, or a tee
- * choice. (teeObMode is not an entry: it is only read when tee === "OB".)
- * Example: 2 shots + 2 putts, then shots lowered back to 0 -> score 2, no shots to green.
+ * "No putts yet": a played hole (shotsToGreen >= 1) with 0 putts whose score was NOT set by hand
+ * (scoreManual false). Example: tap only Fairway on a fresh par 4 -> 2 swings, 0 putts, score 2.
+ * That is not a clean eagle: the hole needs putts, or a score Drey sets himself (he holed out).
+ * Adding putts or setting the score (stepScore, holedOut, or Use calculated score) clears it.
+ * Part of needsAttention(); see there for how flagged holes are treated.
+ */
+export function needsPutts(hole: HoleDraft): boolean {
+  return noPutts(hole) && !hole.scoreManual;
+}
+
+/**
+ * "Needs attention" (shown as "needs checking"), one of two cases:
+ * 1. A hole that is NOT played (shotsToGreen 0) but has a score above 0 or any other entry:
+ *    putts, chips, fringe putts, a penalty, a punch-out, an approach miss, or a tee choice.
+ *    (teeObMode is not an entry: it is only read when tee === "OB".)
+ *    Example: 2 shots + 2 putts, then shots lowered back to 0 -> score 2, no shots to green.
+ * 2. A played hole with no putts and no score set by hand (see needsPutts).
  *
  * Derived only, never stored. Like needsScore() it is flagged in the top bar, the summary and
  * the hole strip, and stops the golfer on the leave-hole check. It stays out of every total,
@@ -175,7 +212,7 @@ export function isPlayed(hole: HoleDraft): boolean {
  * hole exports a BLANK score field (every other column unchanged), see buildCsv.
  */
 export function needsAttention(hole: HoleDraft): boolean {
-  if (isPlayed(hole)) return false;
+  if (isPlayed(hole)) return needsPutts(hole);
   return (
     hole.score > 0 ||
     hole.putts > 0 ||
@@ -193,14 +230,22 @@ export function clearHole(): HoleDraft {
   return emptyHole();
 }
 
-/** A played hole with no score yet (score lowered to 0). Flagged everywhere, never added to totals. */
-export function needsScore(hole: HoleDraft): boolean {
-  return isPlayed(hole) && hole.score <= 0;
+/**
+ * The rule every count uses (top bar, thru, vs par, Out/In, strip colour, summary stats,
+ * up-and-downs): a played hole that needsAttention() does not flag.
+ */
+export function countsAsPlayed(hole: HoleDraft): boolean {
+  return isPlayed(hole) && !needsAttention(hole);
 }
 
-/** A played hole with a real score (>= 1): the only holes in score totals, vs par, Out/In and thru. */
+/** A played hole with no score yet (score lowered to 0). Flagged everywhere, never added to totals. */
+export function needsScore(hole: HoleDraft): boolean {
+  return countsAsPlayed(hole) && hole.score <= 0;
+}
+
+/** A counted hole with a real score (>= 1): the only holes in score totals, vs par, Out/In and thru. */
 export function hasScore(hole: HoleDraft): boolean {
-  return isPlayed(hole) && hole.score >= 1;
+  return countsAsPlayed(hole) && hole.score >= 1;
 }
 
 /**
@@ -249,33 +294,33 @@ export function mismatchMessage(hole: HoleDraft): string | null {
  * hasRehit), so a remembered mode on a non-OB hole never changes the score or the CSV.
  */
 export function setTee(hole: HoleDraft, tee: TeeShot): HoleDraft {
-  return syncScore({ ...hole, tee });
+  return syncScore({ ...hole, tee }, hole);
 }
 
 export function setTeeObMode(hole: HoleDraft, mode: TeeObMode): HoleDraft {
-  return syncScore({ ...hole, teeObMode: mode });
+  return syncScore({ ...hole, teeObMode: mode }, hole);
 }
 
 export function addPenalty(hole: HoleDraft): HoleDraft {
   const penalties = [...hole.penalties, { shot: "2nd" as const, kind: "hazard" as const }];
-  return syncScore({ ...hole, penalties });
+  return syncScore({ ...hole, penalties }, hole);
 }
 
 export function setPenaltyShot(hole: HoleDraft, index: number, shot: OtherShot): HoleDraft {
   if (!hole.penalties[index]) return hole;
   const penalties = hole.penalties.map((penalty, i) => (i === index ? { ...penalty, shot } : penalty));
-  return syncScore({ ...hole, penalties });
+  return syncScore({ ...hole, penalties }, hole);
 }
 
 export function setPenaltyKind(hole: HoleDraft, index: number, kind: PenaltyKind): HoleDraft {
   if (!hole.penalties[index]) return hole;
   const penalties = hole.penalties.map((penalty, i) => (i === index ? { ...penalty, kind } : penalty));
-  return syncScore({ ...hole, penalties });
+  return syncScore({ ...hole, penalties }, hole);
 }
 
 export function removePenalty(hole: HoleDraft, index: number): HoleDraft {
   if (!hole.penalties[index]) return hole;
-  return syncScore({ ...hole, penalties: hole.penalties.filter((_, i) => i !== index) });
+  return syncScore({ ...hole, penalties: hole.penalties.filter((_, i) => i !== index) }, hole);
 }
 
 export function toggleRecovery(hole: HoleDraft, shot: "None" | RecoveryShot): HoleDraft {
@@ -304,15 +349,15 @@ function syncShots(hole: HoleDraft): HoleDraft {
 export function setCount(hole: HoleDraft, field: CountField, value: number): HoleDraft {
   const [min, max] = LIMITS[field];
   const n = clamp(Math.round(value), min, max);
-  if (field === "putts") return syncScore({ ...hole, putts: n });
+  if (field === "putts") return syncScore({ ...hole, putts: n }, hole);
   if (field === "shotsToGreen") {
     // Older entry point: set swings so that shots to green comes out at n.
     const [smin, smax] = LIMITS.swings;
     const swings = clamp(n - hole.chips - hole.fringePutts, smin, smax);
-    return syncScore(syncShots({ ...hole, swings, swingsSet: true }));
+    return syncScore(syncShots({ ...hole, swings, swingsSet: true }), hole);
   }
-  if (field === "swings") return syncScore(syncShots({ ...hole, swings: n, swingsSet: true }));
-  return syncScore(syncShots({ ...hole, [field]: n }));
+  if (field === "swings") return syncScore(syncShots({ ...hole, swings: n, swingsSet: true }), hole);
+  return syncScore(syncShots({ ...hole, [field]: n }), hole);
 }
 
 /** The swings stepper's starting value: par − 2 (never below 0). */
@@ -333,7 +378,7 @@ export function shownSwings(par: number, hole: HoleDraft): number {
  */
 export function startSwings(par: number, hole: HoleDraft): HoleDraft {
   if (hole.swingsSet) return hole;
-  return syncScore(syncShots({ ...hole, swings: startingSwings(par), swingsSet: true }));
+  return syncScore(syncShots({ ...hole, swings: startingSwings(par), swingsSet: true }), hole);
 }
 
 /** Tee shot tap: start swings at par − 2 on a fresh hole, then set the tee (penalties follow as before). */
@@ -372,14 +417,22 @@ export function roundHasEntries(state: RoundState): boolean {
   return state.draft.some((hole) => !isEmptyHole(hole));
 }
 
+/** Score +/-: a manual score. On a played 0-putt hole any score set this way counts as typed (see needsPutts). */
 export function stepScore(hole: HoleDraft, delta: number): HoleDraft {
   const [min, max] = LIMITS.score;
   const score = clamp(hole.score + delta, min, max);
-  return { ...hole, score, scoreManual: score !== formulaScore(hole) };
+  return { ...hole, score, scoreManual: score !== formulaScore(hole) || noPutts(hole) };
 }
 
+/** Use calculated score. On a played 0-putt hole this is Drey choosing that score, so it stays set by hand. */
 export function useCalculatedScore(hole: HoleDraft): HoleDraft {
-  return { ...hole, score: formulaScore(hole), scoreManual: false };
+  return { ...hole, score: formulaScore(hole), scoreManual: noPutts(hole) };
+}
+
+/** "I holed out": keep the calculated score of a played 0-putt hole as Drey's own (clears needsPutts). */
+export function holedOut(hole: HoleDraft): HoleDraft {
+  if (!noPutts(hole)) return hole;
+  return { ...hole, score: formulaScore(hole), scoreManual: true };
 }
 
 export function penaltyDetails(hole: HoleDraft): string {
@@ -432,7 +485,7 @@ export function buildCsv(state: RoundState, course: Course): string {
 }
 
 export interface Summary {
-  /** Played holes (see isPlayed). */
+  /** Counted holes (see countsAsPlayed). */
   holesEntered: number;
   /** Played holes that still have score 0 (see needsScore). They are not in the totals. */
   needsScore: number;
@@ -497,9 +550,9 @@ export function summarize(state: RoundState, course: Course): Summary {
     bogeysOnPar5: 0,
   };
 
-  // Every stat counts played holes only (see isPlayed); half-filled holes stay out.
+  // Every stat counts countsAsPlayed() holes only; half-filled and flagged holes stay out.
   state.draft.forEach((hole, index) => {
-    if (!isPlayed(hole)) return;
+    if (!countsAsPlayed(hole)) return;
     const par = course.pars[index] ?? 4;
     if (hasScore(hole)) {
       summary.holesScored += 1;
@@ -543,12 +596,13 @@ export function summarize(state: RoundState, course: Course): Summary {
 
     const shortGame = shortGameShots(hole);
     if (gir === "miss" && shortGame >= 2) summary.twoChipHoles += 1;
-    // Up-and-downs (Rule C): attempts Y = played holes (shots_to_green >= 1) with a score, where
-    // the green was missed in regulation (girState "miss"); made X = those attempts finished with
-    // total strokes (score) <= par.
-    if (hasScore(hole) && gir === "miss") {
+    // Up-and-downs (Tiger's rule, v4 round 2), counted holes with a score only (hasScore):
+    // chance Y = green missed in regulation (girState "miss") AND chips + fringe putts >= 1;
+    // save X = a chance where chips + fringe putts + putts <= 2, whatever the score vs par.
+    // A missed green with no chip or fringe putt is not a chance.
+    if (hasScore(hole) && gir === "miss" && shortGame >= 1) {
       summary.upAndDownAttempts += 1;
-      if (hole.score <= par) summary.upAndDowns += 1;
+      if (shortGame + hole.putts <= 2) summary.upAndDowns += 1;
     }
   });
 
@@ -609,6 +663,10 @@ export function normalizeHole(value: unknown): HoleDraft {
     swingsSet = storedShots > 0;
     shotsToGreen = storedShots;
   }
+  const putts = finiteInt(raw.putts, LIMITS.putts);
+  // v1-v3 counted a played 0-putt hole as scored. Keep it that way (same CSV after the update):
+  // it comes in as a score set by hand, so needsPutts() does not flag it.
+  const legacyHoleOut = !(typeof raw.swings === "number") && shotsToGreen > 0 && putts === 0;
   const base: HoleDraft = {
     tee,
     teeObMode,
@@ -620,13 +678,16 @@ export function normalizeHole(value: unknown): HoleDraft {
     approachMiss,
     chips,
     fringePutts,
-    putts: finiteInt(raw.putts, LIMITS.putts),
+    putts,
     score: finiteInt(raw.score, LIMITS.score),
     scoreManual: raw.scoreManual === true,
   };
-  if (!base.scoreManual) return syncScore(base);
+  if (!base.scoreManual) {
+    const synced = syncScore(base, base);
+    return legacyHoleOut ? { ...synced, scoreManual: true } : synced;
+  }
   const expected = formulaScore(base);
-  if (base.score === expected) return { ...base, scoreManual: false };
+  if (base.score === expected) return { ...base, scoreManual: noPutts(base) };
   return base;
 }
 

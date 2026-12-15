@@ -5,12 +5,14 @@
  */
 import {
   clamp,
+  countsAsPlayed,
   formulaScore,
   girState,
   hasScore,
   isPlayed,
   LIMITS,
   needsAttention,
+  needsPutts,
   needsScore,
   roundHasEntries,
   teePenalty,
@@ -152,9 +154,10 @@ export type LeaveTarget = number | "finish" | "summary";
 
 /**
  * Why the leave-hole check stops the golfer.
- * - "attention": entries but no shots to green (see needsAttention). Checked first.
+ * - "attention": entries but no shots to green, or a played hole with no putts and no score set
+ *   by hand (see needsAttention). Checked first.
  *   Choices: Clear this hole / Keep it, plus Use calculated score only when that is above 0
- *   and differs from the score.
+ *   and differs from the score, plus "I holed out" on a no-putts hole.
  * - "mismatch": score is not shots + penalties + putts (includes a played hole at score 0).
  *   Choices: Use calculated score / Keep.
  */
@@ -182,8 +185,15 @@ export function offerCalculated(check: LeaveCheck): boolean {
   return check.calculated > 0 && check.calculated !== check.score;
 }
 
-/** "Hole 1 has a score of 2 but no shots to green." (or "...has entries..." when the score is 0). */
+/**
+ * "Hole 1 has a score of 2 but no shots to green." (or "...has entries..." when the score is 0).
+ * No putts yet: "Hole 1 has 2 shots but no putts yet. Add putts, or type the score yourself if you holed out."
+ */
 export function attentionMessage(holeNumber: number, hole: HoleDraft): string {
+  if (needsPutts(hole)) {
+    const shots = `${hole.shotsToGreen} ${hole.shotsToGreen === 1 ? "shot" : "shots"}`;
+    return `Hole ${holeNumber} has ${shots} but no putts yet. Add putts, or type the score yourself if you holed out.`;
+  }
   return hole.score > 0
     ? `Hole ${holeNumber} has a score of ${hole.score} but no shots to green.`
     : `Hole ${holeNumber} has entries but no shots to green.`;
@@ -215,7 +225,7 @@ export function girShots(par: number): number {
 export type HoleTone = "good" | "bogey" | "double" | "needs" | "empty";
 
 export function holeTone(hole: HoleDraft, par: number): HoleTone {
-  if (!isPlayed(hole)) return "empty";
+  if (!countsAsPlayed(hole)) return "empty";
   if (needsScore(hole)) return "needs";
   const diff = hole.score - par;
   if (diff <= 0) return "good";

@@ -8,6 +8,7 @@ import {
   clearApproachIfGir,
   clearHole,
   emptyRound,
+  holedOut,
   removePenalty,
   roundHasEntries,
   setPenaltyKind,
@@ -454,7 +455,9 @@ app.addEventListener("click", (event) => {
 
   /* The leave-hole check and the confirm steps only last until the golfer does something else. */
   const move = pendingMove;
-  if (action !== "use-calculated-next" && action !== "keep-score" && action !== "clear-hole-next") pendingMove = null;
+  if (action !== "use-calculated-next" && action !== "keep-score" && action !== "clear-hole-next" && action !== "holed-out-next") {
+    pendingMove = null;
+  }
   const openConfirm = confirm;
   if (action !== "confirm-clear" && action !== "cancel-clear") confirm = null;
 
@@ -534,6 +537,12 @@ app.addEventListener("click", (event) => {
   if (action === "use-calculated-next") {
     pendingMove = null;
     updateCurrent(useCalculatedScore(hole));
+    finishMove(move ?? state.current + 1);
+    return;
+  }
+  if (action === "holed-out-next") {
+    pendingMove = null;
+    updateCurrent(holedOut(hole));
     finishMove(move ?? state.current + 1);
     return;
   }

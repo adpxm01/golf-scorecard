@@ -22,10 +22,13 @@ import {
   emptyHole,
   emptyRound,
   formulaScore,
+  countsAsPlayed,
   girState,
+  holedOut,
   isPlayed,
   mismatchMessage,
   needsAttention,
+  needsPutts,
   normalizeHole,
   roundHasEntries,
   setCount,
@@ -55,6 +58,7 @@ import {
   type StorageLike,
 } from "./storage";
 import type { HoleDraft, RoundState } from "./types";
+import { holesToCheck, nineLabels, scoreToPar, shouldCheckBeforeLeaving, attentionMessage, holeTone } from "./flow";
 
 const pinewoods = COURSES[0];
 const DATE = "2026-12-15";
@@ -298,18 +302,55 @@ describe("Rule C: up-and-downs X/Y", () => {
     return normalizeHole(h);
   };
 
-  it("attempts = played, scored, green missed; made = score <= par", () => {
+  it("chance = green missed + chips/fringe putts >= 1; save = chips + fringe putts + putts <= 2", () => {
     const round = emptyRound(DATE); // pars 4 4 4 4 4 3 5 ...
-    round.draft[0] = hole(2, 1, 1); // GIR miss (3 to green), score 4 = par -> made
-    round.draft[1] = hole(2, 1, 2); // miss, score 5 -> attempt only
-    round.draft[2] = hole(2, 0, 2); // GIR hit -> not an attempt
-    round.draft[3] = hole(3, 0, 1); // miss, score 4 -> made (no chip needed)
-    round.draft[4] = stepScore(hole(3, 0, 1), -4); // played, score 0 -> not an attempt
-    round.draft[5] = hole(1, 0, 2, { penalties: [{ shot: "2nd", kind: "hazard" }] }); // par 3, miss via penalty, score 4
+    round.draft[0] = hole(2, 1, 1); // miss (3 to green), 1 chip + 1 putt -> saved (score 4)
+    round.draft[1] = hole(2, 1, 2); // miss, 1 chip + 2 putts -> chance only
+    round.draft[2] = hole(2, 0, 2); // GIR hit -> not a chance
+    round.draft[3] = hole(3, 0, 1); // miss, no chip or fringe putt -> not a chance
+    round.draft[4] = stepScore(hole(3, 1, 1), -5); // played, score 0 (flagged) -> not counted
+    round.draft[5] = hole(1, 0, 2, { penalties: [{ shot: "2nd", kind: "hazard" }] }); // miss via penalty, no chip
     round.draft[6] = setCount(emptyHole(), "putts", 2); // not played
     const summary = summarize(round, pinewoods);
-    expect(summary.upAndDownAttempts).toBe(4);
-    expect(summary.upAndDowns).toBe(2);
+    expect(summary.upAndDownAttempts).toBe(2);
+    expect(summary.upAndDowns).toBe(1);
+  });
+
+  it("Tiger's example: par 4, 3 swings, 1 chip, 1 putt = 5 is a save", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = hole(3, 1, 1);
+    expect(round.draft[0].score).toBe(5);
+    const summary = summarize(round, pinewoods);
+    expect([summary.upAndDowns, summary.upAndDownAttempts]).toEqual([1, 1]);
+  });
+
+  it("a score above par can still be a save; a fringe putt is a chance too", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = hole(4, 1, 1, { penalties: [{ shot: "2nd", kind: "hazard" }] }); // 4+1+1+1 = 7 on a par 4
+    round.draft[1] = normalizeHole(setCount(setCount(setCount(emptyHole(), "swings", 3), "fringePutts", 1), "putts", 1));
+    const summary = summarize(round, pinewoods);
+    expect(round.draft[0].score).toBe(7);
+    expect([summary.upAndDowns, summary.upAndDownAttempts]).toEqual([2, 2]);
+  });
+
+  it("a chance that is not saved: 2 chips + 1 putt", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = hole(2, 2, 1);
+    const summary = summarize(round, pinewoods);
+    expect([summary.upAndDowns, summary.upAndDownAttempts]).toEqual([0, 1]);
+  });
+
+  it("a miss with no chip or fringe putt is not a chance", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = hole(4, 0, 2);
+    expect([summarize(round, pinewoods).upAndDowns, summarize(round, pinewoods).upAndDownAttempts]).toEqual([0, 0]);
+  });
+
+  it("a flagged hole (no putts yet) is not a chance", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = hole(2, 1, 0); // missed green, 1 chip, no putts, score not set -> needs checking
+    expect(needsAttention(round.draft[0])).toBe(true);
+    expect(summarize(round, pinewoods).upAndDownAttempts).toBe(0);
   });
 
   it("is 0/0 for an empty round", () => {
@@ -519,5 +560,109 @@ describe("start swings helper", () => {
   it("is a no-op once swings are set", () => {
     const hole = setCount(emptyHole(), "swings", 5);
     expect(startSwings(4, hole)).toBe(hole);
+  });
+});
+
+describe("B1: a played hole with no putts needs checking", () => {
+  const rowOf = (round: RoundState, i: number) => buildCsv(round, round.course).split("\n")[i + 1].split(",");
+
+  it("tee tap only: 2 swings, 0 putts is flagged, not an eagle", () => {
+    const hole = tapTee(4, emptyHole(), "F");
+    expect(hole.score).toBe(2);
+    expect(isPlayed(hole)).toBe(true);
+    expect(needsPutts(hole)).toBe(true);
+    expect(needsAttention(hole)).toBe(true);
+    expect(countsAsPlayed(hole)).toBe(false);
+    const round = emptyRound(DATE);
+    round.draft[0] = hole;
+    expect(scoreToPar(round, pinewoods).thru).toBe(0);
+    expect(holesToCheck(round)).toEqual({ needsScore: 0, needsAttention: 1, total: 1 });
+    expect(holeTone(hole, 4)).toBe("empty");
+    expect(shouldCheckBeforeLeaving(round, 1)?.kind).toBe("attention");
+    expect(attentionMessage(1, hole)).toBe(
+      "Hole 1 has 2 shots but no putts yet. Add putts, or type the score yourself if you holed out.",
+    );
+  });
+
+  it("GIR only and swings only are flagged too", () => {
+    expect(needsAttention(tapGir(4, emptyHole()))).toBe(true);
+    expect(needsAttention(stepSwings(4, emptyHole(), 1))).toBe(true);
+    expect(needsAttention(setCount(emptyHole(), "swings", 1))).toBe(true);
+  });
+
+  it("adding putts clears the flag", () => {
+    const hole = stepCount(tapTee(4, emptyHole(), "F"), "putts", 2);
+    expect(needsAttention(hole)).toBe(false);
+    expect(hole.score).toBe(4);
+    expect(hole.scoreManual).toBe(false);
+  });
+
+  it("setting the score by hand (or I holed out) clears it, and later edits follow the formula", () => {
+    let hole = stepScore(stepScore(tapTee(4, emptyHole(), "F"), 1), -1); // + then -: back to 2, typed
+    expect(hole.score).toBe(2);
+    expect(hole.scoreManual).toBe(true);
+    expect(needsAttention(hole)).toBe(false);
+    expect(mismatchMessage(hole)).toBeNull();
+    expect(stepScore(tapTee(4, emptyHole(), "F"), 1).scoreManual).toBe(true); // 3: a mismatch, not this flag
+    expect(needsPutts(stepScore(tapTee(4, emptyHole(), "F"), 1))).toBe(false);
+
+    let chipIn = holedOut(stepCount(tapTee(4, emptyHole(), "L"), "chips", 1));
+    expect(chipIn.score).toBe(3);
+    expect(needsAttention(chipIn)).toBe(false);
+    // A confirmed hole-out follows the formula on later edits...
+    chipIn = stepSwings(4, chipIn, 1);
+    expect(chipIn.score).toBe(4);
+    expect(needsAttention(chipIn)).toBe(false);
+    // ...and adding putts turns it into a normal hole.
+    hole = stepCount(hole, "putts", 1);
+    expect(hole.score).toBe(3);
+    expect(hole.scoreManual).toBe(false);
+    expect(mismatchMessage(hole)).toBeNull();
+    // A confirmed hole-out survives a reload.
+    expect(normalizeHole(JSON.parse(JSON.stringify(chipIn)))).toEqual(chipIn);
+    // Holed out does nothing on a hole with putts.
+    expect(holedOut(hole)).toBe(hole);
+  });
+
+  it("a kept flagged hole exports a blank score; other columns as entered", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = tapTee(4, emptyHole(), "F");
+    const row = rowOf(round, 0);
+    expect(row).toHaveLength(16);
+    expect(row[6]).toBe("");
+    expect(row.slice(7, 12)).toEqual(["0", "2", "0", "F", "0"]);
+    round.draft[0] = holedOut(round.draft[0]);
+    expect(rowOf(round, 0)[6]).toBe("2");
+  });
+
+  it("totals, Out/In and summary leave it out", () => {
+    const round = emptyRound(DATE);
+    for (let i = 0; i < 9; i += 1) round.draft[i] = stepCount(tapTee(pinewoods.pars[i], emptyHole(), "F"), "putts", 2);
+    expect(nineLabels(round)).toEqual(["Out 35"]);
+    round.draft[8] = tapTee(3, emptyHole(), "F");
+    expect(nineLabels(round)).toEqual(["Front 9: 8 of 9 done"]);
+    const summary = summarize(round, pinewoods);
+    expect(summary.holesEntered).toBe(8);
+    expect(summary.score).toBe(35 - 3);
+    expect(summary.fairwaysPossible).toBe(7);
+    expect(summary.girPossible).toBe(8);
+    expect(scoreToPar(round, pinewoods).thru).toBe(8);
+  });
+
+  it("fully played rounds are unchanged (practice-round shape: every hole has putts)", () => {
+    const round = emptyRound(DATE);
+    for (let i = 0; i < 18; i += 1) round.draft[i] = stepCount(tapGir(pinewoods.pars[i], emptyHole()), "putts", 2);
+    expect(round.draft.every((h) => countsAsPlayed(h) && !needsAttention(h))).toBe(true);
+    expect(summarize(round, pinewoods).score).toBe(72);
+    expect(rowOf(round, 0)[6]).toBe("4");
+  });
+
+  it("a v1-v3 played 0-putt hole keeps its score (CSV unchanged after the update)", () => {
+    const legacy = normalizeHole({ ...emptyHole(), swings: undefined, swingsSet: undefined, shotsToGreen: 3, score: 3 });
+    expect(legacy.score).toBe(3);
+    expect(needsAttention(legacy)).toBe(false);
+    const round = emptyRound(DATE);
+    round.draft[0] = legacy;
+    expect(rowOf(round, 0)[6]).toBe("3");
   });
 });
