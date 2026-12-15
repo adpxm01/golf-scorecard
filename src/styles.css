@@ -1094,3 +1094,6 @@ textarea {
   }
 }
 
+
+/* L3: the GIR quick button is hidden when no GIR is possible; + Add penalty then takes the row. */
+.pair-row > :only-child { grid-column: 1 / -1; }

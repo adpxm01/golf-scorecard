@@ -345,7 +345,11 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
       ${helpText("swings", helpOpen, SWINGS_HELP)}
 
       <div class="pair-row">
-        <button type="button" class="tap gir-btn${girOn ? " is-on" : ""}" data-action="gir" aria-pressed="${girOn ? "true" : "false"}" aria-label="Green in regulation: set full swings so shots to green is ${par - 2}">Green in reg. <span class="gir-n">${gir}</span></button>
+        ${
+          gir === null
+            ? ""
+            : `<button type="button" class="tap gir-btn${girOn ? " is-on" : ""}" data-action="gir" aria-pressed="${girOn ? "true" : "false"}" aria-label="Green in regulation: set full swings to ${gir}">Green in reg. <span class="gir-n">${gir}</span></button>`
+        }
         <button type="button" class="tap add-pen-btn" data-action="add-penalty">+ Add penalty</button>
       </div>
       ${hole.penalties.length ? penaltyRows(hole, helpOpen) : ""}

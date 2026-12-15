@@ -25,6 +25,7 @@ import {
   formulaScore,
   countsAsPlayed,
   girState,
+  girSwings,
   holedOut,
   isPlayed,
   mismatchMessage,
@@ -59,7 +60,7 @@ import {
   type StorageLike,
 } from "./storage";
 import type { HoleDraft, RoundState } from "./types";
-import { holesToCheck, nineLabels, scoreToPar, shouldCheckBeforeLeaving, attentionMessage, holeTone } from "./flow";
+import { girButtonOn, holesToCheck, nineLabels, scoreToPar, shouldCheckBeforeLeaving, attentionMessage, holeTone } from "./flow";
 
 const pinewoods = COURSES[0];
 const DATE = "2026-12-15";
@@ -223,6 +224,39 @@ describe("Rule A: full swings -> shots to green", () => {
     expect(girState(5, tapGir(5, chipped))).toBe("hit");
     // Never below one swing.
     expect(tapGir(3, setCount(emptyHole(), "chips", 2)).swings).toBe(1);
+  });
+
+  it("L3: on a penalty hole GIR sets swings so swings + chips + fringe putts + penalties = par − 2", () => {
+    // Par 5, Fairway, hazard +1 on the 2nd: target 5 − 2 − 1 = 2 swings, and it counts as a GIR.
+    const hazard5 = addPenalty(tapTee(5, emptyHole(), "F"));
+    expect(totalPenalties(hazard5)).toBe(1);
+    expect(girSwings(5, hazard5)).toBe(2);
+    const tapped = tapGir(5, hazard5);
+    expect(tapped).toMatchObject({ swings: 2, shotsToGreen: 2 });
+    expect(girState(5, tapped)).toBe("hit");
+    expect(girButtonOn(5, tapped)).toBe(true);
+    // 3 swings with the hazard is not a GIR and the button is not lit.
+    const three = setCount(hazard5, "swings", 3);
+    expect(girState(5, three)).toBe("miss");
+    expect(girButtonOn(5, three)).toBe(false);
+    // Chips count in shots to green: par 5, hazard +1, 1 chip -> 1 swing.
+    expect(girSwings(5, setCount(hazard5, "chips", 1))).toBe(1);
+    // Par 4, OB drop +2: 4 − 2 − 2 = 0 -> no GIR possible, button hidden, tap changes nothing.
+    const obDrop = tapTee(4, emptyHole(), "OB");
+    expect(totalPenalties(obDrop)).toBe(2);
+    expect(girSwings(4, obDrop)).toBeNull();
+    expect(tapGir(4, obDrop)).toBe(obDrop);
+    // Par 4, tee hazard +1 -> 1 swing, a GIR.
+    const tee4 = tapTee(4, emptyHole(), "H");
+    expect(girSwings(4, tee4)).toBe(1);
+    expect(girState(4, tapGir(4, tee4))).toBe("hit");
+    // Par 3 with any penalty: no GIR possible.
+    expect(girSwings(3, tapTee(3, emptyHole(), "H"))).toBeNull();
+    // OB re-tee +1 on a par 4: 1 swing.
+    expect(girSwings(4, setTeeObMode(obDrop, "OB-retee"))).toBe(1);
+    // No penalty: unchanged (par − 2 − chips − fringe putts, never below 1).
+    expect(girSwings(4, emptyHole())).toBe(2);
+    expect(girSwings(3, setCount(emptyHole(), "chips", 2))).toBe(1);
   });
 
   it("clearing the hole goes back to the fresh state", () => {

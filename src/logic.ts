@@ -392,15 +392,25 @@ export function stepSwings(par: number, hole: HoleDraft, delta: number): HoleDra
   return setCount(started, "swings", started.swings + delta);
 }
 
-/** Swings for a green in regulation: shots to green = par − 2 given the chips and fringe putts. */
-export function girSwings(par: number, hole: HoleDraft): number {
+/**
+ * Swings for a green in regulation (Tiger's rule, same as girState): shots to green + penalties
+ * = par − 2, so swings = par − 2 − penalties − chips − fringe putts.
+ * No penalty: unchanged (never below 1). With a penalty: null when no GIR is possible
+ * (target below 1); the quick button is hidden then.
+ */
+export function girSwings(par: number, hole: HoleDraft): number | null {
   const [, max] = LIMITS.swings;
-  return clamp(par - 2 - hole.chips - hole.fringePutts, 1, max);
+  const penalties = totalPenalties(hole);
+  const target = par - 2 - penalties - hole.chips - hole.fringePutts;
+  if (penalties > 0 && target < 1) return null;
+  return clamp(target, 1, max);
 }
 
-/** "On in regulation" quick tap. */
+/** "On in regulation" quick tap. Does nothing when no GIR is possible on the hole. */
 export function tapGir(par: number, hole: HoleDraft): HoleDraft {
-  return setCount(startSwings(par, hole), "swings", girSwings(par, hole));
+  const swings = girSwings(par, hole);
+  if (swings === null) return hole;
+  return setCount(startSwings(par, hole), "swings", swings);
 }
 
 export function stepCount(hole: HoleDraft, field: CountField, delta: number): HoleDraft {
