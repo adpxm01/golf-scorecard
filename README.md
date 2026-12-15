@@ -13,7 +13,9 @@ Scores stay in this browser. There is no account and no server. When the round i
 ## Using it
 
 - Start screen: pick the date (today in the Philippines), the course and the tees, then tap Create Scorecard. A round in progress shows "Resume round". Starting a new round asks first.
-- Each hole, top to bottom in play order: tee shot, full swings, penalties, punch-out and missed green (only when they apply), chips, fringe putts, putts, score.
+- Each hole, top to bottom in play order: tee shot, full swings, penalties, Recovery (one row, "None" until you tap it), missed green (only when it applies), chips, fringe putts, putts, score.
+- A hole with shots but no putts is flagged "needs checking" and left out of the totals until you add putts, or set the score yourself if you holed out.
+- Up-and-downs: missed green, then a chip or fringe putt, then at most 2 more strokes (chips + fringe putts + putts <= 2).
 - Full swings: every real swing, including the tee shot, re-tees and whiffs. Not chips, fringe putts, putts or penalty strokes. Shots to green = full swings + chips + fringe putts.
 - Undo and Redo are in the top bar. Clear hole and Clear round ask first, and Undo brings them back.
 
