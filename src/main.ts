@@ -74,6 +74,8 @@ let pendingMove: PendingMove = null;
 let exportOpen = false;
 let confirm: ConfirmKind = null;
 let recoveryOpen = false;
+/** The course picked in the hole screen's Course select, waiting for "Change course?". */
+let pendingCourse: Course | null = null;
 
 let customCourses: CustomCourse[] = loadCustomCourses();
 const saved = loadState();
@@ -201,6 +203,7 @@ function paint(): void {
     canUndo: history ? canUndo(history) : false,
     canRedo: history ? canRedo(history) : false,
     recoveryOpen,
+    pendingCourseName: pendingCourse ? `${pendingCourse.name} (${teeNameOf(pendingCourse)})` : "",
     start,
     customCourses,
   });
@@ -505,6 +508,12 @@ app.addEventListener("click", (event) => {
     }
     const state = round();
     if (!state) return;
+    if (kind === "course" && openConfirm === "course" && pendingCourse) {
+      const course = pendingCourse;
+      pendingCourse = null;
+      commit({ ...state, courseId: course.id, course });
+      return;
+    }
     if (kind === "hole" && openConfirm === "hole") {
       helpOpen = null;
       updateCurrent(clearHole());
@@ -747,6 +756,14 @@ app.addEventListener("change", (event) => {
     const custom = customCourses.find((item) => item.id === target.value);
     if (!custom && !isBuiltinId(target.value)) return;
     const course = custom ? courseFromCustom(custom) : courseById(target.value);
+    if (roundHasEntries(state)) {
+      // Ask first. The repaint puts the select back on the round's course until Change is tapped.
+      pendingCourse = course;
+      confirm = "course";
+      paint();
+      document.querySelector(".confirm-panel")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     commit({ ...state, courseId: course.id, course });
     return;
   }

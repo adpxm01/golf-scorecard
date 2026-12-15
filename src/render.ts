@@ -81,7 +81,7 @@ export type View = "start" | "holes" | "summary";
 /** Where the golfer was going when the leave-hole check stopped them: a hole index, Finish or Round summary. */
 export type PendingMove = number | "finish" | "summary" | null;
 /** Which confirm step is open: clear this hole, clear the round, or replace the round with a new one. */
-export type ConfirmKind = "hole" | "round" | "replace" | null;
+export type ConfirmKind = "hole" | "round" | "replace" | "course" | null;
 
 /** Start screen, in memory only. */
 export interface StartUi {
@@ -110,6 +110,8 @@ export interface RenderOptions {
   canRedo: boolean;
   /** The Recovery row's None / 2nd / 3rd / 4th+ choices are open (memory only). */
   recoveryOpen: boolean;
+  /** Name of the course waiting for "Change course?" (confirm === "course"). */
+  pendingCourseName: string;
   start: StartUi;
   customCourses: CustomCourse[];
 }
@@ -411,6 +413,16 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
     <section class="card">
       <h2 class="card-title">Round</h2>
       ${setupFields(state, options.customCourses)}
+      ${
+        confirm === "course"
+          ? `<div class="check-panel confirm-panel" role="alert">
+              <p class="check-text">Change course to ${esc(options.pendingCourseName)}?</p>
+              <p class="check-sub">Pars change to the new course. Your scores stay. Undo brings the old course back.</p>
+              <button type="button" class="tap primary" data-action="confirm-clear" data-kind="course">Change</button>
+              <button type="button" class="tap" data-action="cancel-clear">Cancel</button>
+            </div>`
+          : ""
+      }
       <div class="link-row">
         <button type="button" class="tap" data-action="summary">Round summary</button>
         <button type="button" id="copy-round" class="tap" data-action="copy" data-which="round">${options.copyFlash === "round" ? "Copied!" : "Copy round"}</button>
