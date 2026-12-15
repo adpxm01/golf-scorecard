@@ -72,6 +72,7 @@ let helpOpen: string | null = null;
 let pendingMove: PendingMove = null;
 let exportOpen = false;
 let confirm: ConfirmKind = null;
+let recoveryOpen = false;
 
 let customCourses: CustomCourse[] = loadCustomCourses();
 const saved = loadState();
@@ -193,6 +194,7 @@ function paint(): void {
     confirm,
     canUndo: history ? canUndo(history) : false,
     canRedo: history ? canRedo(history) : false,
+    recoveryOpen,
     start,
     customCourses,
   });
@@ -224,8 +226,22 @@ function scheduleQuietStatus(): void {
   if (status.startsWith("Could") || status.startsWith("Select")) return;
   const shown = status;
   statusTimer = window.setTimeout(() => {
-    if (status === shown) status = "";
+    if (status !== shown) return;
+    status = "";
+    // Also blank the element now, so a later repaint can't flash "Undone" etc. again.
+    const element = document.getElementById("save-status");
+    if (element) {
+      element.textContent = "";
+      element.className = "status status-empty";
+    }
   }, 1700);
+}
+
+/** A quiet status (Saved, Undone, Redone...) belongs to the screen it was shown on. Errors stay. */
+function dropQuietStatus(): void {
+  if (status.startsWith("Could") || status.startsWith("Select")) return;
+  window.clearTimeout(statusTimer);
+  status = "";
 }
 
 /** Save the present round straight away (every change auto-saves). */
@@ -263,6 +279,7 @@ function resetHoleUi(): void {
   helpOpen = null;
   pendingMove = null;
   confirm = null;
+  recoveryOpen = false;
 }
 
 function goTo(index: number): void {
@@ -284,6 +301,7 @@ function goTo(index: number): void {
 }
 
 function showView(next: View): void {
+  if (next !== view) dropQuietStatus();
   view = next;
   pendingMove = null;
   paint();
@@ -608,9 +626,15 @@ app.addEventListener("click", (event) => {
     updateCurrent(setPenaltyKind(hole, Number(control.dataset.index), control.dataset.value as PenaltyKind));
     return;
   }
+  if (action === "recovery-open") {
+    recoveryOpen = !recoveryOpen;
+    paint();
+    return;
+  }
   if (action === "recovery") {
     const value = control.dataset.value;
     if (value === "None" || value === "2nd" || value === "3rd" || value === "4th+") {
+      recoveryOpen = false;
       updateCurrent(toggleRecovery(hole, value as "None" | RecoveryShot));
     }
     return;

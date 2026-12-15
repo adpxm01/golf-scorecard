@@ -14,7 +14,6 @@ import {
   scoreEquation,
   scoreToPar,
   shouldCheckBeforeLeaving,
-  showRecovery,
   type LeaveCheck,
 } from "./flow";
 import {
@@ -109,6 +108,8 @@ export interface RenderOptions {
   confirm: ConfirmKind;
   canUndo: boolean;
   canRedo: boolean;
+  /** The Recovery row's None / 2nd / 3rd / 4th+ choices are open (memory only). */
+  recoveryOpen: boolean;
   start: StartUi;
   customCourses: CustomCourse[];
 }
@@ -345,7 +346,7 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
         <button type="button" class="tap add-pen-btn" data-action="add-penalty">+ Add penalty</button>
       </div>
       ${hole.penalties.length ? penaltyRows(hole, helpOpen) : ""}
-      ${showRecovery(hole) ? recoveryBlock(hole, helpOpen) : ""}
+      ${recoveryBlock(hole, helpOpen, options.recoveryOpen)}
       ${showApproachMiss(par, hole) ? approachBlock(hole) : ""}
 
       <div class="row">
@@ -474,14 +475,23 @@ function penaltyRows(hole: HoleDraft, helpOpen: string | null): string {
     </div>`;
 }
 
-function recoveryBlock(hole: HoleDraft, helpOpen: string | null): string {
-  return `<div class="opt-block">
-      <div class="row-label">
-        <h3 class="label">Punch-out</h3>
-        ${helpButton("punch", helpOpen, "Punch-out or recovery shot")}
+/**
+ * Recovery (punch-out): always one compact row, "Recovery  [None ▾]". Tapping the value opens
+ * None / 2nd / 3rd / 4th+ inline; choosing one sets it and closes the row again.
+ */
+function recoveryBlock(hole: HoleDraft, helpOpen: string | null, open: boolean): string {
+  const value = hole.recovery.length ? hole.recovery.join(", ") : "None";
+  return `<div class="row rec-row">
+        <div class="row-label">
+          <h3 class="label">Recovery</h3>
+          ${helpButton("punch", helpOpen, "Recovery or punch-out shot")}
+        </div>
+        <button type="button" class="tap rec-value${hole.recovery.length ? " has-value" : ""}" data-action="recovery-open" aria-expanded="${open ? "true" : "false"}" aria-controls="rec-choices" aria-label="Recovery: ${esc(value)}. ${open ? "Close" : "Change"}">${esc(value)} <span class="rec-caret" aria-hidden="true">${open ? "▴" : "▾"}</span></button>
       </div>
       ${helpText("punch", helpOpen, PUNCH_HELP)}
-      <div class="quad" role="group" aria-label="Punch-out or recovery shot">
+      ${
+        open
+          ? `<div id="rec-choices" class="quad rec-choices" role="group" aria-label="Recovery shot">
         ${RECOVERY_BUTTONS.map((button) =>
           choiceButton({
             action: "recovery",
@@ -491,8 +501,9 @@ function recoveryBlock(hole: HoleDraft, helpOpen: string | null): string {
             body: esc(button.text),
           }),
         ).join("")}
-      </div>
-    </div>`;
+      </div>`
+          : ""
+      }`;
 }
 
 function approachBlock(hole: HoleDraft): string {

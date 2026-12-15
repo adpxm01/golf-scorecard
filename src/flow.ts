@@ -234,16 +234,6 @@ export function holeTone(hole: HoleDraft, par: number): HoleTone {
 }
 
 /**
- * Punch-out / recovery row: shown after a missed tee shot (Left, Right, Bunker, Hazard, OB) or when
- * the hole has any penalty. Once it has data it stays visible.
- */
-export function showRecovery(hole: HoleDraft): boolean {
-  if (hole.recovery.length > 0) return true;
-  if (hole.tee === "L" || hole.tee === "R" || hole.tee === "B" || hole.tee === "H" || hole.tee === "OB") return true;
-  return totalPenalties(hole) > 0;
-}
-
-/**
  * Open straight into the saved round when it is today's round (Manila date) and has entries;
  * otherwise open on the start screen, which offers "Resume round" for any saved round.
  */

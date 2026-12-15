@@ -19,7 +19,6 @@ import {
   obModeLabel,
   openOnRound,
   scoreEquation,
-  showRecovery,
   scoreToPar,
   shouldCheckBeforeLeaving,
 } from "./flow";
@@ -227,15 +226,6 @@ describe("hole tone for the strip", () => {
 });
 
 describe("optional rows on the hole screen", () => {
-  it("shows punch-out after a missed tee shot or any penalty, and keeps it once used", () => {
-    expect(showRecovery(emptyHole())).toBe(false);
-    expect(showRecovery(setTee(emptyHole(), "F"))).toBe(false);
-    expect(showRecovery(setTee(emptyHole(), "-"))).toBe(false);
-    for (const tee of ["L", "R", "B", "H", "OB"] as const) expect(showRecovery(setTee(emptyHole(), tee))).toBe(true);
-    expect(showRecovery(addPenalty(setTee(emptyHole(), "F")))).toBe(true);
-    expect(showRecovery(toggleRecovery(setTee(emptyHole(), "F"), "2nd"))).toBe(true);
-  });
-
   it("opens straight into today's round only when it has entries", () => {
     const round = emptyRound("2026-12-15");
     expect(openOnRound(null, "2026-12-15")).toBe(false);

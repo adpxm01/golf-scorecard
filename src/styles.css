@@ -556,6 +556,21 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .quad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; min-width: 0; }
 .quad .tap { min-width: 0; min-height: 46px; padding: 4px 2px; font-size: 15px; white-space: nowrap; overflow: hidden; }
 
+/* Recovery: one compact row, choices open inline under it. */
+.rec-value {
+  min-height: 44px;
+  min-width: 112px;
+  max-width: 60%;
+  padding: 4px 12px;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rec-value.has-value { background: var(--soft); border-color: var(--green); color: var(--green-deep); }
+.rec-caret { font-size: 0.8em; margin-left: 2px; }
+.rec-choices { margin-top: 6px; }
+
 /* ---------- Next-hole check ---------- */
 .check-panel {
   margin-top: 12px;
