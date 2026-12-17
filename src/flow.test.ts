@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { COURSES } from "./courses";
 import {
-  detailForcedOpen,
   formatToPar,
   friendlyDate,
   girShots,
   girButtonOn,
-  hasDetailData,
   holeTone,
   needsScoreNote,
   needsScoreText,
@@ -19,13 +17,27 @@ import {
   nineLabels,
   nineTotals,
   obModeLabel,
+  openOnRound,
   scoreEquation,
   scoreToPar,
   shouldCheckBeforeLeaving,
+  holeSnapshot,
+  isKept,
+  keepHole,
+  leaveCheck,
+  PANEL_ACTIONS,
+  PANEL_DONE_MS,
+  panelChoice,
+  panelDoneText,
+  type KeptHoles,
 } from "./flow";
 import {
   addPenalty,
+  clearHole,
   emptyHole,
+  holedOut,
+  stepCount,
+  tapTee,
   emptyRound,
   LIMITS,
   setPenaltyKind,
@@ -34,7 +46,6 @@ import {
   setTeeObMode,
   stepScore,
   teePenalty,
-  toggleApproach,
   toggleRecovery,
   useCalculatedScore,
 } from "./logic";
@@ -227,19 +238,14 @@ describe("hole tone for the strip", () => {
   });
 });
 
-describe("More detail", () => {
-  it("opens for hazard or OB tee shots and for any detail data", () => {
-    expect(detailForcedOpen(4, emptyHole())).toBe(false);
-    expect(detailForcedOpen(4, setTee(emptyHole(), "F"))).toBe(false);
-    expect(detailForcedOpen(4, setTee(emptyHole(), "H"))).toBe(true);
-    expect(detailForcedOpen(4, setTee(emptyHole(), "OB"))).toBe(true);
-    expect(hasDetailData(4, addPenalty(emptyHole()))).toBe(true);
-    expect(hasDetailData(4, toggleRecovery(emptyHole(), "2nd"))).toBe(true);
-    expect(hasDetailData(4, setCount(emptyHole(), "chips", 1))).toBe(true);
-    expect(hasDetailData(4, setCount(emptyHole(), "fringePutts", 1))).toBe(true);
-    const missed = toggleApproach(setCount(emptyHole(), "shotsToGreen", 4), "short");
-    expect(hasDetailData(4, missed)).toBe(true);
-    expect(hasDetailData(4, scored(2, 2))).toBe(false);
+describe("optional rows on the hole screen", () => {
+  it("opens straight into today's round only when it has entries", () => {
+    const round = emptyRound("2026-12-15");
+    expect(openOnRound(null, "2026-12-15")).toBe(false);
+    expect(openOnRound(round, "2026-12-15")).toBe(false);
+    round.draft[0] = scored(2, 2);
+    expect(openOnRound(round, "2026-12-15")).toBe(true);
+    expect(openOnRound(round, "2026-12-16")).toBe(false);
   });
 
   it("labels the OB choices from the tee penalty math", () => {
@@ -339,5 +345,107 @@ describe("should the golfer be stopped before leaving the hole?", () => {
     expect(shouldCheckBeforeLeaving(round, "summary")).toEqual({ kind: "mismatch", score: 6, calculated: 4 });
     round.draft[0] = stepScore(scored(2, 2), -4);
     expect(shouldCheckBeforeLeaving(round, "summary")).toEqual({ kind: "mismatch", score: 0, calculated: 4 });
+  });
+});
+
+describe("B3: leave-check panel choices", () => {
+  it("maps each panel data-action to its choice, and nothing else", () => {
+    expect(panelChoice("panel-holed-out")).toBe("holed-out");
+    expect(panelChoice("panel-use-calculated")).toBe("use-calculated");
+    expect(panelChoice("panel-keep")).toBe("keep");
+    expect(panelChoice("panel-clear-hole")).toBe("clear-hole");
+    for (const other of ["next", "prev", "hole", "clear-hole", "use-calculated", "toString", "", "keep-score"]) {
+      expect(panelChoice(other)).toBeNull();
+    }
+    expect(Object.keys(PANEL_ACTIONS).sort()).toEqual([
+      "panel-clear-hole",
+      "panel-holed-out",
+      "panel-keep",
+      "panel-use-calculated",
+    ]);
+  });
+
+  it("gives each choice a short confirmation", () => {
+    expect(panelDoneText("holed-out")).toBe("Score saved");
+    expect(panelDoneText("use-calculated")).toBe("Calculated score used");
+    expect(panelDoneText("keep")).toBe("Kept");
+    expect(panelDoneText("clear-hole")).toBe("Hole cleared");
+  });
+
+  it("holds the panel's spot for about 600 ms", () => {
+    expect(PANEL_DONE_MS).toBe(600);
+  });
+
+  it("I holed out, Use calculated score and Clear this hole each leave nothing to check on that hole", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = tapTee(4, emptyHole(), "L"); // shots but no putts
+    expect(shouldCheckBeforeLeaving(round, 1)?.kind).toBe("attention");
+    for (const fixed of [holedOut(round.draft[0]), clearHole()]) {
+      const after = { ...round, draft: round.draft.map((h, i) => (i === 0 ? fixed : h)) };
+      expect(shouldCheckBeforeLeaving(after, 1)).toBeNull();
+      expect(after.current).toBe(0); // the golfer stays on the hole
+    }
+    round.draft[0] = stepScore(scored(2, 2), 2);
+    expect(shouldCheckBeforeLeaving(round, 1)?.kind).toBe("mismatch");
+    round.draft[0] = useCalculatedScore(round.draft[0]);
+    expect(shouldCheckBeforeLeaving(round, 1)).toBeNull();
+  });
+});
+
+describe("B3: Keep it / Keep N acceptance (memory only)", () => {
+  it("snapshots ignore key order", () => {
+    const hole = scored(2, 2);
+    const reordered = Object.fromEntries(Object.entries(hole).reverse()) as unknown as HoleDraft;
+    expect(holeSnapshot(reordered)).toBe(holeSnapshot(hole));
+  });
+
+  it("after Keep it, leaving the unchanged hole in any direction shows no second panel", () => {
+    const round = emptyRound("2026-12-14");
+    round.current = 3;
+    round.draft[3] = tapTee(4, emptyHole(), "L");
+    const none: KeptHoles = {};
+    expect(leaveCheck(round, 4, none)?.kind).toBe("attention");
+    const kept = keepHole(none, 3, round.draft[3]);
+    for (const to of [4, 2, 10, "summary", "finish"] as const) expect(leaveCheck(round, to, kept)).toBeNull();
+    expect(none).toEqual({}); // pure: the old map is untouched
+  });
+
+  it("after Keep N on a score mismatch, the unchanged hole moves on", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = stepScore(scored(2, 2), 2);
+    const kept = keepHole({}, 0, round.draft[0]);
+    expect(leaveCheck(round, 1, kept)).toBeNull();
+  });
+
+  it("any change to the hole afterwards brings the check back", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = stepScore(scored(2, 2), 2);
+    const kept = keepHole({}, 0, round.draft[0]);
+    round.draft[0] = stepScore(round.draft[0], 1);
+    expect(leaveCheck(round, 1, kept)?.kind).toBe("mismatch");
+    round.draft[0] = stepScore(round.draft[0], -1); // back to the kept data: accepted again
+    expect(leaveCheck(round, 1, kept)).toBeNull();
+    round.draft[0] = stepCount(round.draft[0], "chips", 1);
+    expect(leaveCheck(round, 1, kept)).not.toBeNull();
+  });
+
+  it("is tied to the hole index", () => {
+    const round = emptyRound("2026-12-14");
+    const hole = tapTee(4, emptyHole(), "L");
+    round.draft[0] = hole;
+    round.draft[1] = hole;
+    const kept = keepHole({}, 0, hole);
+    expect(isKept(kept, 0, hole)).toBe(true);
+    expect(isKept(kept, 1, hole)).toBe(false);
+    expect(isKept(kept, 5, undefined)).toBe(false);
+    round.current = 1;
+    expect(leaveCheck(round, 2, kept)?.kind).toBe("attention");
+  });
+
+  it("never hides a check on a hole that was not kept, and adds none on a fine hole", () => {
+    const round = emptyRound("2026-12-14");
+    round.draft[0] = scored(2, 2);
+    expect(leaveCheck(round, 1, {})).toBeNull();
+    expect(leaveCheck(round, 0, {})).toBeNull();
   });
 });

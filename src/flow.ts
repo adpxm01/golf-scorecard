@@ -1,18 +1,20 @@
 /**
  * Pure helpers for the round flow UI: top bar, hole strip, Next-hole check,
- * quick-tap GIR, More detail, and the friendly date label.
+ * quick-tap GIR, which optional rows show, and the friendly date label.
  * Nothing here changes stored data or the CSV.
  */
 import {
   clamp,
+  countsAsPlayed,
   formulaScore,
   girState,
   hasScore,
   isPlayed,
   LIMITS,
   needsAttention,
+  needsPutts,
   needsScore,
-  showApproachMiss,
+  roundHasEntries,
   teePenalty,
   totalPenalties,
 } from "./logic";
@@ -152,9 +154,10 @@ export type LeaveTarget = number | "finish" | "summary";
 
 /**
  * Why the leave-hole check stops the golfer.
- * - "attention": entries but no shots to green (see needsAttention). Checked first.
+ * - "attention": entries but no shots to green, or a played hole with no putts and no score set
+ *   by hand (see needsAttention). Checked first.
  *   Choices: Clear this hole / Keep it, plus Use calculated score only when that is above 0
- *   and differs from the score.
+ *   and differs from the score, plus "I holed out" on a no-putts hole.
  * - "mismatch": score is not shots + penalties + putts (includes a played hole at score 0).
  *   Choices: Use calculated score / Keep.
  */
@@ -182,8 +185,15 @@ export function offerCalculated(check: LeaveCheck): boolean {
   return check.calculated > 0 && check.calculated !== check.score;
 }
 
-/** "Hole 1 has a score of 2 but no shots to green." (or "...has entries..." when the score is 0). */
+/**
+ * "Hole 1 has a score of 2 but no shots to green." (or "...has entries..." when the score is 0).
+ * No putts yet: "Hole 1 has 2 shots but no putts yet. Add putts, or type the score yourself if you holed out."
+ */
 export function attentionMessage(holeNumber: number, hole: HoleDraft): string {
+  if (needsPutts(hole)) {
+    const shots = `${hole.shotsToGreen} ${hole.shotsToGreen === 1 ? "shot" : "shots"}`;
+    return `Hole ${holeNumber} has ${shots} but no putts yet. Add putts, or type the score yourself if you holed out.`;
+  }
   return hole.score > 0
     ? `Hole ${holeNumber} has a score of ${hole.score} but no shots to green.`
     : `Hole ${holeNumber} has entries but no shots to green.`;
@@ -215,7 +225,7 @@ export function girShots(par: number): number {
 export type HoleTone = "good" | "bogey" | "double" | "needs" | "empty";
 
 export function holeTone(hole: HoleDraft, par: number): HoleTone {
-  if (!isPlayed(hole)) return "empty";
+  if (!countsAsPlayed(hole)) return "empty";
   if (needsScore(hole)) return "needs";
   const diff = hole.score - par;
   if (diff <= 0) return "good";
@@ -223,20 +233,12 @@ export function holeTone(hole: HoleDraft, par: number): HoleTone {
   return "double";
 }
 
-/** True when the hole has anything entered that lives behind More detail. */
-export function hasDetailData(par: number, hole: HoleDraft): boolean {
-  return (
-    hole.penalties.length > 0 ||
-    hole.recovery.length > 0 ||
-    hole.chips > 0 ||
-    hole.fringePutts > 0 ||
-    (hole.approachMiss !== null && showApproachMiss(par, hole))
-  );
-}
-
-/** More detail is forced open for a hazard or OB tee shot, or when detail data exists. */
-export function detailForcedOpen(par: number, hole: HoleDraft): boolean {
-  return hole.tee === "H" || hole.tee === "OB" || hasDetailData(par, hole);
+/**
+ * Open straight into the saved round when it is today's round (Manila date) and has entries;
+ * otherwise open on the start screen, which offers "Resume round" for any saved round.
+ */
+export function openOnRound(saved: RoundState | null, today: string): boolean {
+  return saved !== null && saved.date === today && roundHasEntries(saved);
 }
 
 /** "OB drop +2" / "Re-tee +1", straight from the tee penalty math. */
@@ -259,4 +261,75 @@ export function friendlyDate(value: string): string {
   date.setFullYear(year); // years 0-99 would otherwise map to 1900-1999
   if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return value;
   return `${DAYS[date.getDay()]}, ${MONTHS[month - 1]} ${day}, ${year}`;
+}
+
+/* ---------- B3: leave-check panel buttons stay on the hole ---------- */
+
+/** What a leave-check panel button did to the current hole. The panel closes; the golfer stays put. */
+export type PanelChoice = "holed-out" | "use-calculated" | "keep" | "clear-hole";
+
+/** The panel buttons' data-action values (stable: test scripts click them). */
+export const PANEL_ACTIONS: Record<string, PanelChoice> = {
+  "panel-holed-out": "holed-out",
+  "panel-use-calculated": "use-calculated",
+  "panel-keep": "keep",
+  "panel-clear-hole": "clear-hole",
+};
+
+/** The panel choice behind a data-action, or null for any other action. */
+export function panelChoice(action: string): PanelChoice | null {
+  return Object.prototype.hasOwnProperty.call(PANEL_ACTIONS, action) ? PANEL_ACTIONS[action] : null;
+}
+
+/** The short, non-tappable note that briefly takes the closed panel's place. */
+export function panelDoneText(choice: PanelChoice): string {
+  switch (choice) {
+    case "holed-out":
+      return "Score saved";
+    case "use-calculated":
+      return "Calculated score used";
+    case "keep":
+      return "Kept";
+    case "clear-hole":
+      return "Hole cleared";
+  }
+}
+
+/** How long (ms) that note holds the panel's spot, so a stray 2nd/3rd tap lands on it. */
+export const PANEL_DONE_MS = 600;
+
+/**
+ * Holes the golfer chose "Keep it" / "Keep N" for, by hole index, each with a snapshot of the
+ * hole's data at that moment. Memory only, never saved. The choice holds while the hole is
+ * unchanged; any edit (or undo) to the hole brings the leave check back.
+ */
+export type KeptHoles = Readonly<Record<number, string>>;
+
+/** A stable text form of a hole's data (key order doesn't matter). */
+export function holeSnapshot(hole: HoleDraft): string {
+  const canon = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canon);
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(value).sort()) out[key] = canon((value as Record<string, unknown>)[key]);
+      return out;
+    }
+    return value;
+  };
+  return JSON.stringify(canon(hole));
+}
+
+export function keepHole(kept: KeptHoles, index: number, hole: HoleDraft): KeptHoles {
+  return { ...kept, [index]: holeSnapshot(hole) };
+}
+
+export function isKept(kept: KeptHoles, index: number, hole: HoleDraft | undefined): boolean {
+  return hole !== undefined && kept[index] !== undefined && kept[index] === holeSnapshot(hole);
+}
+
+/** The leave check, unless the golfer already chose to keep this hole as it is. */
+export function leaveCheck(state: RoundState, to: LeaveTarget, kept: KeptHoles): LeaveCheck | null {
+  const check = shouldCheckBeforeLeaving(state, to);
+  if (!check || isKept(kept, state.current, state.draft[state.current])) return null;
+  return check;
 }

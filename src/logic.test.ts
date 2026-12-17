@@ -77,9 +77,10 @@ describe("course preset", () => {
   it("matches Drey's Pinewoods card", () => {
     expect(course).toEqual({
       id: "pinewoods",
-      name: "Pinewoods G&CC, Baguio (blue tees)",
+      name: "Pinewoods G&CC, Baguio",
       csvName: "Pinewoods G&CC Baguio",
       tees: "blue",
+      teeName: "Blue",
       yards: 5557,
       pars: [4, 4, 4, 4, 4, 3, 5, 4, 3, 5, 4, 3, 5, 5, 4, 3, 4, 4],
     });
@@ -212,7 +213,8 @@ describe("score formula", () => {
   it("clamps steppers", () => {
     let hole = setCount(emptyHole(), "shotsToGreen", 15);
     hole = stepCount(hole, "shotsToGreen", 1);
-    expect(hole.shotsToGreen).toBe(LIMITS.shotsToGreen[1]);
+    // v4: shots to green is swings + chips + fringe putts; swings stop at their own limit.
+    expect(hole.shotsToGreen).toBe(LIMITS.swings[1]);
     hole = setCount(hole, "chips", 99);
     hole = setCount(hole, "fringePutts", -3);
     hole = setCount(hole, "putts", 8);
@@ -224,11 +226,16 @@ describe("score formula", () => {
   });
 
   it("returns to the calculated score", () => {
-    let hole = setCount(emptyHole(), "shotsToGreen", 3);
+    let hole = setCount(setCount(emptyHole(), "shotsToGreen", 3), "putts", 1);
     hole = stepScore(hole, 2);
     hole = useCalculatedScore(hole);
-    expect(hole.score).toBe(3);
+    expect(hole.score).toBe(4);
     expect(hole.scoreManual).toBe(false);
+    // v4 round 2: on a played 0-putt hole the chosen score counts as set by hand (a hole-out).
+    let out = setCount(emptyHole(), "shotsToGreen", 3);
+    out = useCalculatedScore(stepScore(out, 2));
+    expect(out.score).toBe(3);
+    expect(out.scoreManual).toBe(true);
   });
 });
 
@@ -281,7 +288,7 @@ describe("smart hint", () => {
 
     hole = stepScore(hole, 1);
     expect(showSmartHint(hole)).toBe(true);
-    expect(REHIT_HINT).toMatch(/already in Shots to green/);
+    expect(REHIT_HINT).toMatch(/already in Full swings/);
 
     hole = stepScore(hole, 1);
     expect(Math.abs(hole.score - formulaScore(hole))).toBe(2);
@@ -377,17 +384,24 @@ describe("round summary and Tiger 5", () => {
     expect(summary.doubles).toBe(0);
   });
 
-  it("counts an up-and-down only when the short game and putts get down in two", () => {
+  it("up-and-downs: missed green + chip or fringe putt is a chance; saved when chips + fringe + putts <= 2", () => {
     const miss = played({ shotsToGreen: 3, chips: 1, putts: 1 });
     expect(girState(4, miss)).toBe("miss");
     const round = emptyRound(DATE);
     round.draft[0] = miss;
     expect(summarize(round, course).upAndDowns).toBe(1);
+    expect(summarize(round, course).upAndDownAttempts).toBe(1);
 
     round.draft[0] = played({ shotsToGreen: 3, chips: 1, putts: 2 });
     expect(summarize(round, course).upAndDowns).toBe(0);
+    expect(summarize(round, course).upAndDownAttempts).toBe(1);
+    // No chip or fringe putt: not a chance, even at par.
+    round.draft[0] = played({ shotsToGreen: 3, putts: 1 });
+    expect(summarize(round, course).upAndDowns).toBe(0);
+    expect(summarize(round, course).upAndDownAttempts).toBe(0);
     round.draft[0] = played({ shotsToGreen: 2, chips: 2, putts: 1 });
     expect(summarize(round, course).upAndDowns).toBe(0);
+    expect(summarize(round, course).upAndDownAttempts).toBe(0);
     expect(summarize(round, course).twoChipHoles).toBe(0);
   });
 });
@@ -403,7 +417,10 @@ describe("played rule", () => {
       expect(isPlayed(setTee(emptyHole(), tee))).toBe(false);
     }
     expect(isPlayed(toggleRecovery(emptyHole(), "2nd"))).toBe(false);
-    expect(isPlayed(setCount(emptyHole(), "chips", 1))).toBe(false);
+    // v4 Rule A: a chip is a shot to the green (shots to green = swings + chips + fringe putts).
+    expect(isPlayed(setCount(emptyHole(), "chips", 1))).toBe(true);
+    // A v1-v3 hole with chips but 0 shots to green stays not played after migration.
+    expect(isPlayed(normalizeHole({ ...emptyHole(), swings: undefined, chips: 1 }))).toBe(false);
     expect(isPlayed(setCount(emptyHole(), "shotsToGreen", 1))).toBe(true);
   });
 
@@ -530,10 +547,11 @@ describe("CSV export", () => {
 
     const round = emptyRound(DATE);
     let hole = setTee(emptyHole(), "OB");
-    hole = setCount(hole, "shotsToGreen", 4);
+    hole = setCount(hole, "swings", 2);
     hole = setCount(hole, "putts", 2);
     hole = setCount(hole, "chips", 1);
     hole = setCount(hole, "fringePutts", 1);
+    expect(hole.shotsToGreen).toBe(4);
     hole = addPenalty(hole);
     hole = setPenaltyKind(hole, 0, "lost-drop");
     hole = addPenalty(hole);
@@ -630,8 +648,11 @@ describe("needs attention (entries but no shots to green)", () => {
     expect(needsAttention(emptyHole())).toBe(false);
     expect(needsAttention({ ...emptyHole(), teeObMode: "OB-retee" })).toBe(false);
     expect(needsAttention(setCount(emptyHole(), "putts", 1))).toBe(true);
-    expect(needsAttention(setCount(emptyHole(), "chips", 1))).toBe(true);
-    expect(needsAttention(setCount(emptyHole(), "fringePutts", 1))).toBe(true);
+    // v4: chips / fringe putts are shots to green, so they make the hole played. A v1-v3 hole
+    // with chips or fringe putts but 0 shots to green still needs attention after migration.
+    const legacy = (partial: object) => normalizeHole({ ...emptyHole(), swings: undefined, ...partial });
+    expect(needsAttention(legacy({ chips: 1 }))).toBe(true);
+    expect(needsAttention(legacy({ fringePutts: 1 }))).toBe(true);
     expect(needsAttention(addPenalty(emptyHole()))).toBe(true);
     expect(needsAttention(toggleRecovery(emptyHole(), "2nd"))).toBe(true);
     expect(needsAttention(toggleApproach(emptyHole(), "short"))).toBe(true);
@@ -639,7 +660,7 @@ describe("needs attention (entries but no shots to green)", () => {
       expect(needsAttention(setTee(emptyHole(), tee))).toBe(true);
     }
     // Played holes are never "needs attention" (a score-0 played hole is needsScore instead).
-    expect(needsAttention(setCount(emptyHole(), "shotsToGreen", 1))).toBe(false);
+    expect(needsAttention(setCount(setCount(emptyHole(), "shotsToGreen", 1), "putts", 1))).toBe(false);
   });
 
   it("keeps flagged holes out of the summary totals", () => {
@@ -716,10 +737,10 @@ describe("needs attention (entries but no shots to green)", () => {
   });
 
   it("keeps every other column of a flagged row unchanged", () => {
-    let hole = setTee(emptyHole(), "L");
+    // A v1-v3 hole: chips and fringe putts but 0 shots to green.
+    let hole = normalizeHole({ ...emptyHole(), swings: undefined, chips: 1, fringePutts: 1 });
+    hole = setTee(hole, "L");
     hole = setCount(hole, "putts", 2);
-    hole = setCount(hole, "chips", 1);
-    hole = setCount(hole, "fringePutts", 1);
     hole = toggleRecovery(hole, "2nd");
     hole = addPenalty(hole);
     expect(needsAttention(hole)).toBe(true);
@@ -751,7 +772,7 @@ describe("needs attention (entries but no shots to green)", () => {
     for (let i = 0; i < 18; i += 1) {
       let hole = setTee(emptyHole(), tees[i % tees.length]);
       hole = setCount(hole, "shotsToGreen", 1 + (i % 4));
-      hole = setCount(hole, "putts", i % 3);
+      hole = setCount(hole, "putts", 1 + (i % 3)); // v4 round 2: a 0-putt hole is flagged, see needsPutts
       if (i % 5 === 0) hole = setCount(hole, "chips", 1);
       if (i % 6 === 0) hole = addPenalty(hole);
       if (i % 7 === 0) hole = toggleRecovery(hole, "2nd");

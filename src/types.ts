@@ -16,7 +16,11 @@ export type RecoveryShot = "2nd" | "3rd" | "4th+";
 
 export type ApproachMiss = "short" | "long" | "left" | "right";
 
-export type CountField = "shotsToGreen" | "chips" | "fringePutts" | "putts";
+/**
+ * Stepper fields. "swings" is what Drey enters; "shotsToGreen" is kept for older code and tests
+ * (setting it sets swings so that shots to green comes out at that value).
+ */
+export type CountField = "swings" | "shotsToGreen" | "chips" | "fringePutts" | "putts";
 
 export interface OtherPenalty {
   shot: OtherShot;
@@ -28,6 +32,21 @@ export interface HoleDraft {
   teeObMode: TeeObMode;
   penalties: OtherPenalty[];
   recovery: RecoveryShot[];
+  /**
+   * Full swings (v4): every real full swing incl. the tee shot, re-tee swings and whiffs;
+   * not chips, fringe putts, putts or penalty strokes.
+   */
+  swings: number;
+  /**
+   * False on a fresh hole: the swings stepper shows par − 2 as a greyed suggestion and the
+   * first tee / swings / GIR tap sets swings to par − 2 before applying itself.
+   */
+  swingsSet: boolean;
+  /**
+   * shots_to_green = swings + chips + fringePutts. Stored and kept in sync whenever one of those
+   * three changes. A hole migrated from v1-v3 keeps its stored value until one of them is edited
+   * (an old hole can have shots to green below chips + fringe putts), so its CSV never changes.
+   */
   shotsToGreen: number;
   approachMiss: ApproachMiss | null;
   chips: number;
@@ -38,7 +57,10 @@ export interface HoleDraft {
 }
 
 export interface RoundState {
+  /** Built-in id ("pinewoods"), a custom course id, or "custom". */
   courseId: string;
+  /** What was picked at the start, so the CSV and pars survive edits to the saved course. */
+  course: Course;
   date: string;
   draft: HoleDraft[];
   current: number;
@@ -46,9 +68,29 @@ export interface RoundState {
 
 export interface Course {
   id: string;
+  /** Display name. */
   name: string;
+  /** CSV course column: no commas. */
   csvName: string;
+  /** CSV tees column: tee name lowercased, trimmed, no commas ("blue"). */
   tees: string;
-  yards: number;
+  /** Total yards, or null when not given (exports as an empty field). */
+  yards: number | null;
+  pars: number[];
+  /** Display tee name ("Blue"). Defaults to `tees`. */
+  teeName?: string;
+  /** Course rating / slope: stored with the course only, never in the CSV. */
+  rating?: number | null;
+  slope?: number | null;
+}
+
+/** A course Drey typed in ("Type it myself"), saved under its own storage key. */
+export interface CustomCourse {
+  id: string;
+  name: string;
+  teeName: string;
+  yards: number | null;
+  rating: number | null;
+  slope: number | null;
   pars: number[];
 }
