@@ -704,7 +704,7 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   box-shadow: var(--shadow);
 }
 .check-text { font-family: var(--font-display); font-weight: 800; color: var(--amber); font-size: 1.05rem; }
-.heck-sub { margin-top: -4px; font-weight: 600; }
+.check-sub { margin-top: -4px; font-weight: 600; }
 .check-panel .tap { width: 100%; min-height: 52px; margin: 0; }
 /* N3: the destructive choice is quiet (outlined, red text), never the green primary. */
 .check-panel .tap.quiet { background: transparent; min-height: 44px; font-weight: 700; box-shadow: none; }
@@ -1060,7 +1060,7 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .sum-hero {
   margin: calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad)) 14px;
   padding: 16px var(--card-pad) 14px;
-  border-radius: 170x 17px 0 0;
+  border-radius: 17px 17px 0 0;
   color: #fff;
   background-color: var(--bar-top);
   background-image: linear-gradient(160deg, var(--bar-top) 0%, var(--bar-bottom) 100%);
@@ -1106,7 +1106,7 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .hero-topar {
   align-self: flex-end;
   margin-bottom: 6px;
-  padding: 4px 10px;
+  padding: 4px 14px;
   border-radius: 999px;
   font-family: var(--font-display);
   font-size: 1.35rem;
@@ -1122,7 +1122,7 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 14px;
 }
 .split {
   min-width: 0;
@@ -1463,7 +1463,7 @@ textarea {
   .score-block > .row:first-child { margin-top: 3px; }
   .score-label .equation { font-size: 0.74rem; line-height: 1.2; }
   .stepper-lg .step-btn { width: 46px; height: 46px; min-height: 46px; flex-basis: 46px; }
-  .stepper-lg .step-value { font-size: 2.2rem; min-width: 42px; }
+  .stepper-lg .step-value { font-size: 2.2rem; min-width: 43px; }
   .nav { margin-top: 6px; gap: 8px; }
   .nav-btn { min-height: 48px; }
   .clear-hole-btn { margin-top: 2px; }
