@@ -78,6 +78,22 @@ async function fromCache(request) {
   };
 }
 
+/**
+ * Fontsource CSS lists a .woff fallback after each .woff2. Every browser this app supports
+ * (iOS Safari 12+, current Chromium/Edge) reads woff2, so drop the fallback: half the font
+ * bytes in dist/assets and in the service worker's offline precache.
+ */
+function woff2Only(): Plugin {
+  return {
+    name: "fontsource-woff2-only",
+    enforce: "pre",
+    transform(code, id) {
+      if (!/@fontsource[\\/].+\.css$/.test(id)) return null;
+      return { code: code.replace(/,\s*url\([^)]*\.woff\)\s*format\(["']woff["']\)/g, ""), map: null };
+    },
+  };
+}
+
 function manifestMime(): Plugin {
   const attach = (server: { middlewares: { use: (fn: (req: { url?: string }, res: { setHeader: (k: string, v: string) => void }, next: () => void) => void) => void } }) => {
     server.middlewares.use((req, res, next) => {
@@ -96,7 +112,7 @@ function manifestMime(): Plugin {
 
 export default defineConfig({
   base: "./",
-  plugins: [serviceWorker(), manifestMime()],
+  plugins: [woff2Only(), serviceWorker(), manifestMime()],
   build: {
     assetsDir: "assets",
     rollupOptions: {

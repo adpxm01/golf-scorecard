@@ -1,3 +1,11 @@
+// Self-hosted fonts (Latin only), bundled into dist/assets so they work offline on the course.
+import "@fontsource/plus-jakarta-sans/latin-600.css";
+import "@fontsource/plus-jakarta-sans/latin-700.css";
+import "@fontsource/plus-jakarta-sans/latin-800.css";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/latin-700.css";
 import "./styles.css";
 import { renderApp, type ConfirmKind, type PanelDone, type PendingMove, type StartUi, type View } from "./render";
 import { loadCustomCourses, loadState, saveCustomCourses, saveState, upsertCustomCourse } from "./storage";
@@ -177,6 +185,8 @@ function refreshStartControls(): void {
     }
     errors.hidden = list.length === 0;
   }
+  const heroTee = document.getElementById("start-hero-tee")?.querySelector("b");
+  if (heroTee) heroTee.textContent = start.teeName.trim() || "—";
   const info = document.getElementById("start-course-info");
   if (info && start.course) {
     const c = start.course;
