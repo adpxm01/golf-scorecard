@@ -105,7 +105,7 @@ export interface NineStatus {
   complete: boolean;
 }
 
-function nineStatus(holes: HoleDraft[]): NineStatus {
+export function nineStatus(holes: HoleDraft[]): NineStatus {
   const scored = holes.filter(hasScore);
   return {
     played: scored.length,

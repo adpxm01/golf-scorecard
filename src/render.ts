@@ -9,6 +9,7 @@ import {
   holeTone,
   formatToPar,
   nineLabels,
+  nineStatus,
   obModeLabel,
   offerCalculated,
   scoreEquation,
@@ -126,7 +127,8 @@ export function renderApp(options: RenderOptions): string {
     return `${topbar(options, "Golf Scorecard", null)}<div class="wrap">${startScreen(options)}</div>`;
   }
   const par = state.course.pars[state.current] ?? 4;
-  const title = view === "summary" ? "Round summary" : `Hole ${state.current + 1} · Par ${par}`;
+  // No-break spaces keep "Hole 1" and "Par 4" whole when the title wraps on a 320px phone.
+  const title = view === "summary" ? "Round summary" : `Hole\u00a0${state.current + 1} · Par\u00a0${par}`;
   return `${topbar(options, title, state)}<div class="wrap">${view === "summary" ? summaryScreen(options, state) : holeScreen(options, state)}</div>`;
 }
 
@@ -146,10 +148,10 @@ function topbar(options: RenderOptions, title: string, state: RoundState | null)
       </div>`
     : "";
   return `
-    <header class="topbar">
+    <header class="topbar${state ? "" : " topbar-brand"}">
       <div class="topbar-inner">
         <div class="topbar-row">
-          <h1 class="topbar-title">${esc(title)}</h1>
+          <h1 class="topbar-title">${state ? "" : `<span class="brand-mark" aria-hidden="true">${FLAG_ICON}</span>`}${esc(title)}</h1>
           ${toParHtml}
           ${history}
         </div>
@@ -162,6 +164,10 @@ function topbar(options: RenderOptions, title: string, state: RoundState | null)
       </div>
     </header>`;
 }
+
+/** Flagstick on a green: the club emblem (start screen). */
+const FLAG_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.5 20.5V3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8 3.5 17.5 7 8 10.5Z" fill="#d9a943"/><ellipse cx="9" cy="20.6" rx="6.5" ry="1.9" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+const FLAG_ICON_LG = FLAG_ICON.replace('width="22" height="22"', 'width="30" height="30"');
 
 const UNDO_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 12H15a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
 const REDO_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 7 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M19.5 12H9a5 5 0 0 0 0 10h3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
@@ -176,7 +182,8 @@ function startScreen(options: RenderOptions): string {
   return `
     ${inProgress && state ? resumeCard(state) : ""}
     <section class="card start-card" aria-label="New round">
-      <h2 class="card-title">${inProgress ? "Or start a new round" : "New round"}</h2>
+      ${startHero(start, customCourses, inProgress)}
+      <div class="start-body">
       <div class="setup start-setup">
         ${dateField("start-date", "start-date", start.date)}
         <label class="field" for="start-course">Course
@@ -193,7 +200,27 @@ function startScreen(options: RenderOptions): string {
       ${confirm === "replace" && state ? replacePanel(state) : ""}
       <button type="button" class="tap primary create-btn" data-action="create-scorecard"${valid ? "" : " disabled"}>Create Scorecard</button>
       <p id="start-problem" class="start-problem"${valid || !problem ? " hidden" : ""}>${esc(problem)}</p>
+      </div>
     </section>`;
+}
+
+/** The scorecard "cover": emblem, course name and Tees / Par / Yards pills. Display only. */
+function startHero(start: StartUi, customCourses: CustomCourse[], inProgress: boolean): string {
+  const course = start.course;
+  const name = start.form ? start.form.name.trim() || "Your course" : course ? course.name : choiceLabel(start.choice, customCourses);
+  const tee = start.form ? start.form.teeName.trim() : start.teeName.trim();
+  const par = start.form ? parTotal(start.form.pars) : course ? coursePar(course) : null;
+  const yards = course && course.yards !== null ? `${course.yards.toLocaleString("en-US")} yd` : "";
+  const pill = (label: string, value: string, id = "") =>
+    `<span class="meta-pill"${id ? ` id="${id}"` : ""}><span class="meta-k">${label}</span> <b>${esc(value)}</b></span>`;
+  return `<div class="start-hero">
+      <div class="start-hero-top">
+        <span class="hero-emblem" aria-hidden="true">${FLAG_ICON_LG}</span>
+        <h2 class="hero-eyebrow">${inProgress ? "Or start a new round" : "New round"}</h2>
+      </div>
+      <p class="hero-course">${esc(name)}</p>
+      <p class="start-pills">${pill("Tees", tee || "—", "start-hero-tee")}${par !== null ? pill("Par", String(par)) : ""}${yards ? pill("Yards", yards.replace(" yd", "")) : ""}</p>
+    </div>`;
 }
 
 function resumeCard(state: RoundState): string {
@@ -229,7 +256,7 @@ function startCourseInfo(start: StartUi, customCourses: CustomCourse[]): string 
       </label>
       ${custom ? `<button type="button" class="tap edit-btn" data-action="cc-edit">Edit course</button>` : ""}
     </div>
-    <p id="start-course-info" class="course-info">${esc(info)}</p>`;
+    <p id="start-course-info" class="course-info sr-only">${esc(info)}</p>`;
 }
 
 function courseFormBlock(form: CourseForm, errors: SetupErrors): string {
@@ -324,7 +351,7 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
   return `
     <section class="card hole-card" aria-label="Hole ${state.current + 1}">
       <h2 class="sr-only">Hole ${state.current + 1} · Par ${par}</h2>
-      <h3 class="label sec-label">Tee shot</h3>
+      <h3 class="label sec-label eyebrow">Tee shot</h3>
       <div class="tee-grid" role="group" aria-label="Tee shot">
         ${TEE_BUTTONS.map((button) =>
           choiceButton({
@@ -380,7 +407,7 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
         ${stepper("putts", hole.putts, LIMITS.putts[0], LIMITS.putts[1], "Putts", "stepper-putts")}
       </div>
 
-      <div class="score-block">
+      <div class="score-block score-band">
         <div class="row">
           <div class="row-label score-label">
             <h3 class="label label-score">Score</h3>
@@ -584,12 +611,10 @@ function summaryScreen(options: RenderOptions, state: RoundState): string {
   const { copyFlash } = options;
   const course = state.course;
   const summary = summarize(state, course);
-  const scoreText = summary.holesScored ? `${summary.score} (${formatToPar(summary.vsPar)})` : "—";
-  const nineText = nineLabels(state).join(" · ");
   const check = holesToCheck(state);
   return `
     <button type="button" class="tap back-btn" data-action="back-to-holes">‹ Back to holes</button>
-    ${summaryCard(course, summary, scoreText, nineText, state.date, check.total ? flagNote(check) : "")}
+    ${summaryCard(state, course, summary, check.total ? flagNote(check) : "")}
     <section class="card">
       <h2 class="card-title">Copy round</h2>
       <p class="help">Stays on this phone. 16 columns, ready to paste to Tiger.</p>
@@ -661,32 +686,45 @@ function obPanel(hole: HoleDraft): string {
     </div>`;
 }
 
-function summaryCard(
-  course: Course,
-  summary: ReturnType<typeof summarize>,
-  scoreText: string,
-  nineText: string,
-  date: string,
-  flag: string,
-): string {
-  const holesText = `${summary.holesEntered} of 18 holes`;
-  const yards = course.yards === null ? "" : ` · ${course.yards.toLocaleString("en-US")} yd`;
+function summaryCard(state: RoundState, course: Course, summary: ReturnType<typeof summarize>, flag: string): string {
+  const yards = course.yards === null ? "" : ` · ${course.yards.toLocaleString("en-US")}\u00a0yd`;
+  const scored = summary.holesScored > 0;
+  const toParClass = summary.vsPar > 0 ? "over" : summary.vsPar < 0 ? "under" : "even";
+  const nines = [
+    ["Out", nineStatus(state.draft.slice(0, 9))],
+    ["In", nineStatus(state.draft.slice(9, 18))],
+  ] as const;
+  const split = nines
+    .map(([name, nine]) => {
+      const value = nine.played ? String(nine.total) : "—";
+      const sub = nine.complete ? "9 holes" : `${nine.played} of 9`;
+      return `<div class="split"><span class="split-k">${name}</span><b class="split-num">${value}</b><small>${sub}</small></div>`;
+    })
+    .join("");
   return `
     <section class="card summary">
-      <h2 class="card-title">Round</h2>
-      <p class="course-line">${esc(friendlyDate(date))} · ${esc(course.name)} · ${esc(teeNameOf(course))} tees · Par ${coursePar(course)}${esc(yards)}</p>
-      <p class="hero-label">Score</p>
-      <p class="hero-score">${esc(scoreText)}</p>
-      <p class="hero-sub">${esc(nineText ? `${nineText} · ${holesText}` : holesText)}</p>
+      <div class="sum-hero">
+        <h2 class="hero-eyebrow">Round</h2>
+        <p class="course-line"><b>${esc(course.name)}</b><br>${esc(friendlyDate(state.date))} · ${esc(teeNameOf(course))}\u00a0tees · Par\u00a0${coursePar(course)}${esc(yards)}</p>
+        <div class="hero-main">
+          <p class="hero-score"><span class="hero-label">Score</span> <span class="hero-num">${scored ? summary.score : "—"}</span></p>
+          ${scored ? `<p class="hero-topar topar-${toParClass}" aria-label="${esc(formatToPar(summary.vsPar))} to par">${esc(formatToPar(summary.vsPar))}</p>` : ""}
+        </div>
+        <div class="hero-splits">${split}<div class="split"><span class="split-k">Holes</span><b class="split-num">${summary.holesEntered}</b><small>of 18</small></div></div>
+      </div>
       ${flag ? `<p class="warning needs-warning" role="status">! ${esc(flag)}</p>` : ""}
+      <h3 class="eyebrow sum-eyebrow">Ball striking</h3>
       <div class="stat-grid">
-        ${stat("Fairways", `${summary.fairwaysHit} / ${summary.fairwaysPossible}`)}
-        ${stat("Greens in regulation", `${summary.girHit} / ${summary.girPossible}`)}
+        ${meterStat("Fairways", summary.fairwaysHit, summary.fairwaysPossible)}
+        ${meterStat("Greens in regulation", summary.girHit, summary.girPossible)}
+        ${meterStat("Up-and-downs", summary.upAndDowns, summary.upAndDownAttempts)}
+      </div>
+      <h3 class="eyebrow sum-eyebrow">Short game &amp; trouble</h3>
+      <div class="stat-grid">
         ${stat("Putts", String(summary.putts))}
         ${stat("3-putts", String(summary.threePutts))}
         ${stat("Short game", String(summary.chips + summary.fringePutts), `${summary.chips} chips · ${summary.fringePutts} fringe putts`, true)}
         ${stat("Two-chip holes", String(summary.twoChipHoles))}
-        ${stat("Up-and-downs", `${summary.upAndDowns}/${summary.upAndDownAttempts}`)}
         ${stat("Punch-outs", String(summary.punchOuts), `After tee shot ${summary.punchAfterTee} · After 2nd shot or later ${summary.punchAfterSecond}`, true)}
         ${stat("Penalty strokes", String(summary.penaltyStrokes), `${summary.teePenaltyStrokes} tee · ${summary.otherPenaltyStrokes} other`, true)}
       </div>
@@ -708,8 +746,28 @@ function stat(label: string, value: string, detail = "", wide = false): string {
   return `<div class="stat${wide ? " stat-wide" : ""}"><span>${esc(label)}</span><b>${esc(value)}</b>${detail ? `<small>${esc(detail)}</small>` : ""}</div>`;
 }
 
+/** Stat tile with the exact X / Y and a plain bar (no bar when there were no chances). */
+function meterStat(label: string, hit: number, possible: number): string {
+  const pct = possible > 0 ? Math.round((hit / possible) * 100) : 0;
+  return `<div class="stat stat-wide stat-meter">
+      <div class="stat-head"><span>${esc(label)}</span><b class="stat-frac">${hit} / ${possible}${possible > 0 ? ` <small class="stat-pct">${pct}%</small>` : ""}</b></div>
+      <div class="meter" role="img" aria-label="${esc(label)}: ${hit} of ${possible}${possible > 0 ? `, ${pct}%` : ""}"><span class="meter-fill" style="width:${pct}%"></span></div>
+    </div>`;
+}
+
+/** Tiger 5 count: green for 0, amber for 1-2, red for 3+. */
 function tigerRow(label: string, value: number): string {
-  return `<li><span>${esc(label)}</span><b>${value}</b></li>`;
+  const level = value === 0 ? "zero" : value <= 2 ? "some" : "many";
+  return `<li><span>${esc(label)}</span><b class="count-pill count-${level}">${value}</b></li>`;
+}
+
+/** Classic scorecard marks: circles under par, squares over. */
+function scoreMark(diff: number): { cls: string; word: string } {
+  if (diff <= -2) return { cls: "mark-eagle", word: diff === -2 ? "eagle" : "albatross or better" };
+  if (diff === -1) return { cls: "mark-birdie", word: "birdie" };
+  if (diff === 0) return { cls: "mark-par", word: "par" };
+  if (diff === 1) return { cls: "mark-bogey", word: "bogey" };
+  return { cls: "mark-double", word: diff === 2 ? "double bogey" : "double bogey or worse" };
 }
 
 const TONE_WORDS: Record<string, string> = {
@@ -732,15 +790,16 @@ function holeCell(hole: HoleDraft, par: number, index: number, current: boolean)
         : played
           ? `score ${hole.score}, ${TONE_WORDS[tone]}`
           : "not played yet";
-  const label = `Hole ${index + 1}, par ${par}, ${status}`;
-  const mark =
+  const mark = played && tone !== "needs" && !check ? scoreMark(hole.score - par) : null;
+  const label = `Hole ${index + 1}, par ${par}, ${mark ? `score ${hole.score}, ${mark.word}` : status}`;
+  const tick =
     tone === "needs" || check
       ? `<span class="tick tick-needs" aria-hidden="true">!</span>`
       : played
         ? `<span class="tick" aria-hidden="true">✓</span>`
         : "";
   const value = tone === "needs" || check ? "–" : played ? String(hole.score) : "";
-  return `<button type="button" id="hole-${index}" class="hole tone-${tone}${check ? " needs-check" : ""}${index === 9 ? " back-nine" : ""}${current ? " is-current" : ""}" data-action="hole" data-index="${index}" aria-current="${current ? "true" : "false"}" aria-label="${esc(label)}"><span class="hn">${index + 1}</span><span class="hs">${value}</span>${mark}</button>`;
+  return `<button type="button" id="hole-${index}" class="hole tone-${tone}${mark ? ` ${mark.cls}` : ""}${check ? " needs-check" : ""}${index === 9 ? " back-nine" : ""}${current ? " is-current" : ""}" data-action="hole" data-index="${index}" aria-current="${current ? "true" : "false"}" aria-label="${esc(label)}"><span class="hn">${index + 1}</span><span class="hs">${value}</span>${tick}</button>`;
 }
 
 function nav(current: number, waiting = false): string {
