@@ -14,6 +14,17 @@ export const COURSES: Course[] = [
     yards: 5557,
     pars: [4, 4, 4, 4, 4, 3, 5, 4, 3, 5, 4, 3, 5, 5, 4, 3, 4, 4],
   },
+  {
+    id: "camp-john-hay",
+    name: "Camp John Hay Golf Club, Baguio",
+    csvName: "Camp John Hay Golf Club Baguio",
+    tees: "blue",
+    teeName: "Blue",
+    yards: 5517,
+    rating: 67.3,
+    slope: 125,
+    pars: [5, 4, 4, 3, 4, 3, 4, 4, 4, 4, 3, 4, 3, 4, 3, 5, 5, 3],
+  },
 ];
 
 /** The start-screen course option for typing a course in. */
