@@ -776,7 +776,7 @@ function summaryCard(state: RoundState, course: Course, summary: ReturnType<type
       <div class="stat-grid">
         ${stat("Putts", String(summary.putts))}
         ${stat("3-putts", String(summary.threePutts))}
-        ${stat("Short game", String(summary.chips + summary.fringePutts), `${summary.chips} chips · ${summary.fringePutts} fringe putts`, true)}
+        ${stat("Short game", String(summary.chips + summary.fringePutts), `${summary.chips} ${summary.chips === 1 ? "chip" : "chips"} · ${summary.fringePutts} ${summary.fringePutts === 1 ? "fringe putt" : "fringe putts"}`, true)}
         ${stat("Two-chip holes", String(summary.twoChipHoles))}
         ${stat("Punch-outs", String(summary.punchOuts), `After tee shot ${summary.punchAfterTee} · After 2nd shot or later ${summary.punchAfterSecond}`, true)}
         ${stat("Penalty strokes", String(summary.penaltyStrokes), `${summary.teePenaltyStrokes} tee · ${summary.otherPenaltyStrokes} other`, true)}
