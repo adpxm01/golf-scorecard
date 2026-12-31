@@ -484,7 +484,7 @@ describe("summary counts played holes only", () => {
     expect(summary.out).toBe(4);
     expect(summary.fairwaysHit).toBe(2);
     // The CSV still writes exactly what is stored.
-    expect(buildCsv(round, course).split("\n")[2]).toBe("2026-12-12,Pinewoods G&CC Baguio,blue,5557,2,4,0,2,2,0,F,0,0,,0,");
+    expect(buildCsv(round, course).split("\n")[2]).toBe("2026-12-12,Pinewoods G&CC Baguio,blue,5557,2,4,0,2,2,0,F,0,0,,0,,");
   });
 });
 
@@ -525,7 +525,7 @@ describe("approach miss cleared when the hole becomes a GIR", () => {
 });
 
 describe("CSV export", () => {
-  it("writes the exact 16-column header and one row per hole", () => {
+  it("writes the exact 17-column header (contact last) and one row per hole", () => {
     expect(CSV_HEADER.split(",")).toEqual([
       "date",
       "course",
@@ -543,6 +543,7 @@ describe("CSV export", () => {
       "penalty_details",
       "recovery",
       "approach_miss",
+      "contact",
     ]);
 
     const round = emptyRound(DATE);
@@ -568,17 +569,17 @@ describe("CSV export", () => {
     expect(lines).toHaveLength(19);
     expect(lines[0]).toBe(CSV_HEADER);
     expect(lines[1]).toBe(
-      "2026-12-12,Pinewoods G&CC Baguio,blue,5557,1,4,11,2,4,5,OB,1,1,tee:OB-drop;2nd:lost-drop;3rd+:unplayable,2nd;3rd,left",
+      "2026-12-12,Pinewoods G&CC Baguio,blue,5557,1,4,11,2,4,5,OB,1,1,tee:OB-drop;2nd:lost-drop;3rd+:unplayable,2nd;3rd,left,",
     );
-    expect(lines[1].split(",")).toHaveLength(16);
-    expect(lines[2]).toBe("2026-12-12,Pinewoods G&CC Baguio,blue,5557,2,4,0,0,0,0,,0,0,,0,");
-    expect(lines[2].split(",")).toHaveLength(16);
+    expect(lines[1].split(",")).toHaveLength(17);
+    expect(lines[2]).toBe("2026-12-12,Pinewoods G&CC Baguio,blue,5557,2,4,0,0,0,0,,0,0,,0,,");
+    expect(lines[2].split(",")).toHaveLength(17);
     expect(lines[10].startsWith("2026-12-12,Pinewoods G&CC Baguio,blue,5557,10,5,")).toBe(true);
 
     const gir = toggleApproach(setCount(setTee(emptyHole(), "F"), "shotsToGreen", 2), "right");
     round.draft[1] = gir;
     const girLine = buildCsv(round, course).slice(0, -1).split("\n")[2];
-    expect(girLine.endsWith(",0,")).toBe(true);
+    expect(girLine.endsWith(",0,,")).toBe(true); // approach_miss blank (GIR), contact blank
     expect(penaltyDetails(gir)).toBe("");
     expect(recoveryCsv(gir)).toBe("0");
   });
@@ -681,7 +682,7 @@ describe("needs attention (entries but no shots to green)", () => {
   // Owner decision: a flagged half-filled hole exports a BLANK score; nothing else changes.
   const prefix = (index: number) =>
     `${DATE},${course.csvName},${course.tees},${course.yards},${index + 1},${course.pars[index]}`;
-  /** The pre-change row rule: score always String(hole.score). */
+  /** The pre-change row rule: score always String(hole.score). Plus the v6 contact column (blank here). */
   const oldRow = (index: number, hole: HoleDraft) =>
     [
       prefix(index),
@@ -695,6 +696,7 @@ describe("needs attention (entries but no shots to green)", () => {
       penaltyDetails(hole),
       recoveryCsv(hole),
       approachMissCsv(course.pars[index], hole),
+      "",
     ].join(",");
 
   it("exports a blank score for a putts-only hole (putts 3, no shots to green)", () => {
@@ -703,8 +705,8 @@ describe("needs attention (entries but no shots to green)", () => {
     expect(round.draft[0].score).toBe(3);
     expect(needsAttention(round.draft[0])).toBe(true);
     const rows = buildCsv(round, course).split("\n");
-    expect(rows[1]).toBe(`${prefix(0)},,3,0,0,,0,0,,0,`);
-    expect(rows[1].split(",")).toHaveLength(16);
+    expect(rows[1]).toBe(`${prefix(0)},,3,0,0,,0,0,,0,,`);
+    expect(rows[1].split(",")).toHaveLength(17);
     expect(rows[1].split(",")[6]).toBe("");
   });
 
@@ -719,10 +721,10 @@ describe("needs attention (entries but no shots to green)", () => {
     for (const [row, index] of [[rows[1], 0], [rows[2], 1]] as const) {
       const now = row.split(",");
       const before = oldRow(index, round.draft[index]).split(",");
-      expect(now).toHaveLength(16);
+      expect(now).toHaveLength(17);
       expect([...now.slice(0, 6), ...now.slice(7)]).toEqual([...before.slice(0, 6), ...before.slice(7)]);
     }
-    expect(rows[1]).toBe(`${prefix(0)},,0,0,1,,0,0,${penaltyDetails(round.draft[0])},0,`);
+    expect(rows[1]).toBe(`${prefix(0)},,0,0,1,,0,0,${penaltyDetails(round.draft[0])},0,,`);
     expect(rows[2].split(",")[10]).toBe("OB");
   });
 
@@ -733,7 +735,7 @@ describe("needs attention (entries but no shots to green)", () => {
     expect(round.draft[0].shotsToGreen).toBe(0);
     expect(needsAttention(round.draft[0])).toBe(true);
     const rows = buildCsv(round, course).split("\n");
-    expect(rows[1]).toBe(`${prefix(0)},,0,0,0,,0,0,,0,`);
+    expect(rows[1]).toBe(`${prefix(0)},,0,0,0,,0,0,,0,,`);
   });
 
   it("keeps every other column of a flagged row unchanged", () => {
@@ -753,16 +755,16 @@ describe("needs attention (entries but no shots to green)", () => {
     expect([...now.slice(0, 6), ...now.slice(7)]).toEqual([...before.slice(0, 6), ...before.slice(7)]);
   });
 
-  it("still exports score 0 for a fully empty hole, and the header is unchanged", () => {
+  it("still exports score 0 for a fully empty hole, and the first 16 header columns are unchanged", () => {
     const csv = buildCsv(emptyRound(DATE), course);
     const rows = csv.slice(0, -1).split("\n");
     expect(rows).toHaveLength(19);
     expect(rows[0]).toBe(CSV_HEADER);
     expect(CSV_HEADER).toBe(
-      "date,course,tees,yards,hole,par,score,putts,shots_to_green,penalties,tee_shot,chips,fringe_putts,penalty_details,recovery,approach_miss",
+      "date,course,tees,yards,hole,par,score,putts,shots_to_green,penalties,tee_shot,chips,fringe_putts,penalty_details,recovery,approach_miss,contact",
     );
     for (let i = 0; i < 18; i += 1) {
-      expect(rows[i + 1]).toBe(`${prefix(i)},0,0,0,0,,0,0,,0,`);
+      expect(rows[i + 1]).toBe(`${prefix(i)},0,0,0,0,,0,0,,0,,`);
     }
   });
 

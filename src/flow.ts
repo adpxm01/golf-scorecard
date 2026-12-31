@@ -305,8 +305,12 @@ export const PANEL_DONE_MS = 600;
  */
 export type KeptHoles = Readonly<Record<number, string>>;
 
-/** A stable text form of a hole's data (key order doesn't matter). */
+/**
+ * A stable text form of a hole's data (key order doesn't matter). Contact tags are left out:
+ * they never change the score, so tagging a shot doesn't bring a kept hole's check back.
+ */
 export function holeSnapshot(hole: HoleDraft): string {
+  const { contact: _contact, ...scored } = hole;
   const canon = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(canon);
     if (value && typeof value === "object") {
@@ -316,7 +320,7 @@ export function holeSnapshot(hole: HoleDraft): string {
     }
     return value;
   };
-  return JSON.stringify(canon(hole));
+  return JSON.stringify(canon(scored));
 }
 
 export function keepHole(kept: KeptHoles, index: number, hole: HoleDraft): KeptHoles {

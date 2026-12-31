@@ -1,3 +1,4 @@
+import { CONTACT_OPTIONS, contactLabel, contactSlots, type ContactGroup } from "./contact";
 import { COURSES, CUSTOM_CHOICE, missingText, parTotal, teeNameOf, type CourseForm, type SetupErrors } from "./courses";
 import {
   attentionMessage,
@@ -115,6 +116,8 @@ export interface RenderOptions {
   canRedo: boolean;
   /** The Recovery row's None / 2nd / 3rd / 4th+ choices are open (memory only). */
   recoveryOpen: boolean;
+  /** The contact picker's open shot, or null (memory only). */
+  contactOpen: { group: ContactGroup; index: number } | null;
   /** Name of the course waiting for "Change course?" (confirm === "course"). */
   pendingCourseName: string;
   start: StartUi;
@@ -406,6 +409,7 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
         <div class="row-label"><h3 class="label">Putts</h3></div>
         ${stepper("putts", hole.putts, LIMITS.putts[0], LIMITS.putts[1], "Putts", "stepper-putts")}
       </div>
+      ${isPlayed(hole) ? contactBlock(hole, options.contactOpen) : ""}
 
       <div class="score-block score-band">
         <div class="row">
@@ -557,6 +561,55 @@ function recoveryBlock(hole: HoleDraft, helpOpen: string | null, open: boolean):
       }`;
 }
 
+/**
+ * Contact: one always-visible row once the hole has shots (shots to green >= 1). A chip per full
+ * swing (Tee, 2nd, 3rd...) then per chip (Chip 1...), all Good by default, so a clean hole needs no
+ * taps. Tapping a chip opens the six choices under the row; picking one closes it.
+ */
+function contactBlock(hole: HoleDraft, open: RenderOptions["contactOpen"]): string {
+  const slots = contactSlots(hole);
+  if (slots.length === 0) return "";
+  // An edited pre-v6 hole (legacy) shows the tappable chips, not the Didn't-track UI.
+  const legacy = hole.contact?.legacy === true;
+  const skipped = !legacy && hole.contact?.notTracked === true;
+  const openSlot = open ? slots.find((slot) => slot.group === open.group && slot.index === open.index) : undefined;
+  const chips = slots
+    .map((slot) => {
+      const isOpen = slot === openSlot;
+      const miss = slot.kind !== "good";
+      return `<button type="button" class="tap contact-chip${miss ? " is-miss" : ""}${isOpen ? " is-open" : ""}" data-action="contact-chip" data-group="${slot.group}" data-index="${slot.index}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="contact-pop" aria-label="${esc(`${slot.label === "Tee" ? "Tee shot" : slot.group === "swings" ? `${slot.label} shot` : slot.label} contact: ${contactLabel(slot.kind)}`)}"><span class="cc-shot">${esc(slot.label)}</span>${miss ? `<span class="cc-kind">${esc(contactLabel(slot.kind))}</span>` : ""}</button>`;
+    })
+    .join("");
+  return `<div class="contact-block">
+      <div class="row-label contact-head">
+        <h3 class="label" id="contact-title">Contact ${skipped ? "" : `<span class="opt-inline">tap a miss</span>`}</h3>
+        <button type="button" class="tap contact-skip${skipped ? " is-on" : ""}" data-action="contact-skip" aria-pressed="${skipped ? "true" : "false"}" aria-label="Didn't track contact on this hole">Didn't track</button>
+      </div>
+      ${
+        skipped
+          ? `<p class="help contact-note">Contact not tracked on this hole.</p>`
+          : `<div class="contact-chips" role="group" aria-labelledby="contact-title">${chips}</div>
+      ${hole.contact && !legacy ? "" : `<p class="help contact-note">Not logged on this older hole yet. Tap a shot to log it.</p>`}
+      ${openSlot ? contactPicker(openSlot.label, openSlot.kind) : ""}`
+      }
+    </div>`;
+}
+
+function contactPicker(shot: string, current: string): string {
+  return `<div id="contact-pop" class="contact-pop" role="group" aria-label="${esc(`Contact for ${shot}`)}">
+      <div class="contact-pop-head">
+        <span class="contact-pop-title">${esc(shot)}</span>
+        <button type="button" class="tap text-btn contact-close" data-action="contact-close" aria-label="Close contact choices">✕</button>
+      </div>
+      <div class="contact-options">
+        ${CONTACT_OPTIONS.map(
+          (option) =>
+            `<button type="button" class="tap contact-opt${option.kind === current ? " is-on" : ""}${option.kind === "good" ? "" : " is-miss-opt"}" data-action="contact-pick" data-value="${option.kind}" aria-label="${esc(`${option.label}. ${option.help}`)}" aria-pressed="${option.kind === current ? "true" : "false"}"><b>${esc(option.label)}</b><small>${esc(option.help)}</small></button>`,
+        ).join("")}
+      </div>
+    </div>`;
+}
+
 function approachBlock(hole: HoleDraft): string {
   return `<div class="opt-block">
       <h3 class="label">Missed the green <span class="opt-inline">optional, tap again to clear</span></h3>
@@ -617,7 +670,7 @@ function summaryScreen(options: RenderOptions, state: RoundState): string {
     ${summaryCard(state, course, summary, check.total ? flagNote(check) : "")}
     <section class="card">
       <h2 class="card-title">Copy round</h2>
-      <p class="help">Stays on this phone. 16 columns, ready to paste to Tiger.</p>
+      <p class="help">Stays on this phone. 17 columns, ready to paste to Tiger.</p>
       <button type="button" id="copy-round" class="tap primary" data-action="copy" data-which="round">${copyFlash === "round" ? "Copied!" : "Copy round"}</button>
       ${csvBlock(options, state)}
     </section>
