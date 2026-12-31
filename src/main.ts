@@ -54,10 +54,12 @@ import {
 import {
   keepHole,
   leaveCheck,
+  nextHole,
   openOnRound,
   PANEL_DONE_MS,
   panelChoice,
   panelDoneText,
+  prevHole,
   type KeptHoles,
   type PanelChoice,
 } from "./flow";
@@ -93,6 +95,8 @@ let pendingMove: PendingMove = null;
 let exportOpen = false;
 let confirm: ConfirmKind = null;
 let recoveryOpen = false;
+/** The jump-to-hole picker under the hole title (memory only). */
+let pickerOpen = false;
 /** The contact picker: which shot's chip is open (memory only). */
 let contactOpen: { group: ContactGroup; index: number } | null = null;
 /** B3: holes kept as they are with "Keep it" / "Keep N" (index -> snapshot). Memory only. */
@@ -233,6 +237,7 @@ function paint(): void {
     canUndo: history ? canUndo(history) : false,
     canRedo: history ? canRedo(history) : false,
     recoveryOpen,
+    pickerOpen,
     contactOpen,
     pendingCourseName: pendingCourse ? `${pendingCourse.name} (${teeNameOf(pendingCourse)})` : "",
     start,
@@ -327,6 +332,7 @@ function resetHoleUi(): void {
   confirm = null;
   recoveryOpen = false;
   contactOpen = null;
+  pickerOpen = false;
 }
 
 function goTo(index: number): void {
@@ -351,6 +357,7 @@ function showView(next: View): void {
   if (next !== view) dropQuietStatus();
   view = next;
   pendingMove = null;
+  pickerOpen = false;
   paint();
   window.scrollTo(0, 0);
 }
@@ -592,6 +599,11 @@ app.addEventListener("click", (event) => {
     contactOpen = null;
     if (!control) paint();
   }
+  // So does the jump-to-hole picker.
+  if (pickerOpen && !action.startsWith("pick") && !target.closest("#hole-picker")) {
+    pickerOpen = false;
+    if (!control) paint();
+  }
   if (!control) return;
 
   /* The leave-hole check and the confirm steps only last until the golfer does something else. */
@@ -704,14 +716,38 @@ app.addEventListener("click", (event) => {
     if (Number.isInteger(index)) requestMove(clamp(index, 0, 17));
     return;
   }
-  if (action === "prev") {
-    if (state.current <= 0) return;
-    requestMove(state.current - 1);
+  if (action === "picker") {
+    pickerOpen = !pickerOpen;
+    paint();
+    // The picker sits at the top of the hole card, just under the sticky title.
+    if (pickerOpen) window.scrollTo(0, 0);
+    if (pickerOpen) focusPickerCell(state.current);
+    else focusHolePick();
     return;
   }
-  if (action === "next") {
-    if (state.current >= 17) return;
-    requestMove(state.current + 1);
+  if (action === "picker-close") {
+    pickerOpen = false;
+    paint();
+    focusHolePick();
+    return;
+  }
+  if (action === "pick-hole") {
+    const index = Number(control.dataset.index);
+    pickerOpen = false;
+    if (!Number.isInteger(index) || index === state.current) {
+      paint();
+      focusHolePick();
+      return;
+    }
+    requestMove(clamp(index, 0, 17));
+    // Moved: focus the new hole's title. Stopped by the leave check: the panel already has focus.
+    if (pendingMove === null) focusHolePick();
+    return;
+  }
+  if (action === "prev" || action === "next") {
+    // Round the corner (18 -> 1, 1 -> 18) only where flow.ts says it makes sense.
+    const to = action === "prev" ? prevHole(state) : nextHole(state);
+    if (to !== null) requestMove(to);
     return;
   }
   if (action === "tee" && TEE_SHOTS.has(control.dataset.value as TeeShot)) {
@@ -818,6 +854,33 @@ function refocusContactChip(open: { group: ContactGroup; index: number }): void 
     .querySelector<HTMLElement>(`[data-action="contact-chip"][data-group="${open.group}"][data-index="${open.index}"]`)
     ?.focus({ preventScroll: true });
 }
+
+function focusHolePick(): void {
+  document.getElementById("hole-pick")?.focus({ preventScroll: true });
+}
+
+function focusPickerCell(index: number): void {
+  document.getElementById(`pick-${index}`)?.focus({ preventScroll: true });
+}
+
+/* The jump-to-hole picker: Escape closes it; arrow keys move around the 1-18 grid (Tab works too). */
+document.addEventListener("keydown", (event) => {
+  if (!pickerOpen) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    pickerOpen = false;
+    paint();
+    focusHolePick();
+    return;
+  }
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.classList.contains("pick-cell")) return;
+  const index = Number(active.dataset.index);
+  const step: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 };
+  if (!Number.isInteger(index) || !(event.key in step)) return;
+  event.preventDefault();
+  focusPickerCell(clamp(index + step[event.key], 0, 17));
+});
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || !contactOpen) return;

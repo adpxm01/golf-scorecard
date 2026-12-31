@@ -9,6 +9,8 @@ import {
   girButtonOn,
   holeTone,
   formatToPar,
+  finishButton,
+  navLabels,
   nineLabels,
   nineStatus,
   obModeLabel,
@@ -116,6 +118,8 @@ export interface RenderOptions {
   canRedo: boolean;
   /** The Recovery row's None / 2nd / 3rd / 4th+ choices are open (memory only). */
   recoveryOpen: boolean;
+  /** The jump-to-hole picker is open (memory only). */
+  pickerOpen: boolean;
   /** The contact picker's open shot, or null (memory only). */
   contactOpen: { group: ContactGroup; index: number } | null;
   /** Name of the course waiting for "Change course?" (confirm === "course"). */
@@ -127,15 +131,23 @@ export interface RenderOptions {
 export function renderApp(options: RenderOptions): string {
   const { state, view } = options;
   if (view === "start" || !state) {
-    return `${topbar(options, "Golf Scorecard", null)}<div class="wrap">${startScreen(options)}</div>`;
+    return `${topbar(options, esc("Golf Scorecard"), null)}<div class="wrap">${startScreen(options)}</div>`;
   }
   const par = state.course.pars[state.current] ?? 4;
   // No-break spaces keep "Hole 1" and "Par 4" whole when the title wraps on a 320px phone.
   const title = view === "summary" ? "Round summary" : `Hole\u00a0${state.current + 1} · Par\u00a0${par}`;
-  return `${topbar(options, title, state)}<div class="wrap">${view === "summary" ? summaryScreen(options, state) : holeScreen(options, state)}</div>`;
+  // On the hole screen the title is the jump-to-hole button: "Hole 10 · Par 4 ▾".
+  const titleHtml =
+    view === "summary"
+      ? esc(title)
+      : `<button type="button" id="hole-pick" class="title-btn" data-action="picker" aria-expanded="${
+          options.pickerOpen ? "true" : "false"
+        }" aria-controls="hole-picker" aria-label="${esc(`${title}. Jump to hole`)}">${esc(title)}<span class="caret" aria-hidden="true">▾</span></button>`;
+  return `${topbar(options, titleHtml, state)}<div class="wrap">${view === "summary" ? summaryScreen(options, state) : holeScreen(options, state)}</div>`;
 }
 
-function topbar(options: RenderOptions, title: string, state: RoundState | null): string {
+/** titleHtml is ready markup (escaped by the caller). */
+function topbar(options: RenderOptions, titleHtml: string, state: RoundState | null): string {
   const toPar = state ? scoreToPar(state, state.course) : null;
   const nines = state ? nineLabels(state) : [];
   const check = state ? holesToCheck(state) : null;
@@ -154,7 +166,7 @@ function topbar(options: RenderOptions, title: string, state: RoundState | null)
     <header class="topbar${state ? "" : " topbar-brand"}">
       <div class="topbar-inner">
         <div class="topbar-row">
-          <h1 class="topbar-title">${state ? "" : `<span class="brand-mark" aria-hidden="true">${FLAG_ICON}</span>`}${esc(title)}</h1>
+          <h1 class="topbar-title">${state ? "" : `<span class="brand-mark" aria-hidden="true">${FLAG_ICON}</span>`}${titleHtml}</h1>
           ${toParHtml}
           ${history}
         </div>
@@ -345,7 +357,7 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
   const pending = pendingMove === null ? null : shouldCheckBeforeLeaving(state, pendingMove);
   const girOn = girButtonOn(par, hole);
   const gir = girSwings(par, hole);
-  const last = state.current === 17;
+  const finish = finishButton(state);
   const swings = shownSwings(par, hole);
   // While the leave-hole check panel is open it carries the warning; hide the inline copy.
   // The panel's closing note keeps them hidden too, so nothing above it moves for that moment.
@@ -354,6 +366,7 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
   return `
     <section class="card hole-card" aria-label="Hole ${state.current + 1}">
       <h2 class="sr-only">Hole ${state.current + 1} · Par ${par}</h2>
+      ${holePicker(state, options.pickerOpen)}
       <h3 class="label sec-label eyebrow">Tee shot</h3>
       <div class="tee-grid" role="group" aria-label="Tee shot">
         ${TEE_BUTTONS.map((button) =>
@@ -432,8 +445,12 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
       </div>
 
       ${pending ? checkPanel(pending, hole) : options.panelDone ? panelDoneNote(options.panelDone) : ""}
-      ${last ? `<button type="button" class="tap primary finish-btn" data-action="finish">Finish round</button>` : ""}
-      ${nav(state.current, Boolean(pending || options.panelDone))}
+      ${
+        finish
+          ? `<button type="button" class="tap ${finish === "primary" ? "primary " : "wide "}finish-btn" data-action="finish">Finish round</button>`
+          : ""
+      }
+      ${nav(state, Boolean(pending || options.panelDone) || finish === "primary")}
       ${
         confirm === "hole"
           ? `<div class="check-panel confirm-panel" role="alert">
@@ -831,7 +848,7 @@ const TONE_WORDS: Record<string, string> = {
 };
 
 /** Strip box. needsScore: red "needs" tone + "!". needsAttention: neutral colour + "!". */
-function holeCell(hole: HoleDraft, par: number, index: number, current: boolean): string {
+function holeCell(hole: HoleDraft, par: number, index: number, current: boolean, inPicker = false): string {
   const tone = holeTone(hole, par);
   const played = countsAsPlayed(hole);
   const check = needsAttention(hole);
@@ -852,13 +869,45 @@ function holeCell(hole: HoleDraft, par: number, index: number, current: boolean)
         ? `<span class="tick" aria-hidden="true">✓</span>`
         : "";
   const value = tone === "needs" || check ? "–" : played ? String(hole.score) : "";
-  return `<button type="button" id="hole-${index}" class="hole tone-${tone}${mark ? ` ${mark.cls}` : ""}${check ? " needs-check" : ""}${index === 9 ? " back-nine" : ""}${current ? " is-current" : ""}" data-action="hole" data-index="${index}" aria-current="${current ? "true" : "false"}" aria-label="${esc(label)}"><span class="hn">${index + 1}</span><span class="hs">${value}</span>${tick}</button>`;
+  const where = inPicker
+    ? `id="pick-${index}" class="hole pick-cell tone-${tone}`
+    : `id="hole-${index}" class="hole tone-${tone}`;
+  return `<button type="button" ${where}${mark ? ` ${mark.cls}` : ""}${check ? " needs-check" : ""}${!inPicker && index === 9 ? " back-nine" : ""}${current ? " is-current" : ""}" data-action="${inPicker ? "pick-hole" : "hole"}" data-index="${index}" aria-current="${current ? "true" : "false"}" aria-label="${esc(label)}"><span class="hn">${index + 1}</span><span class="hs">${value}</span>${tick}</button>`;
 }
 
-function nav(current: number, waiting = false): string {
+/**
+ * The jump-to-hole picker: Out (1-9) and In (10-18), 3 x 3 each, side by side on a 390px phone and
+ * stacked on narrower ones. Same colours and marks as the strip. Always in the page (hidden when
+ * closed) so the title button's aria-controls points at it.
+ */
+function holePicker(state: RoundState, open: boolean): string {
+  const nine = (label: string, from: number): string => {
+    const cells = state.draft
+      .slice(from, from + 9)
+      .map((hole, offset) =>
+        holeCell(hole, state.course.pars[from + offset] ?? 4, from + offset, from + offset === state.current, true),
+      )
+      .join("");
+    return `<div class="picker-nine" role="group" aria-label="${label}, holes ${from + 1} to ${from + 9}">
+        <p class="picker-label" aria-hidden="true">${label}</p>
+        <div class="picker-grid">${cells}</div>
+      </div>`;
+  };
+  return `<div id="hole-picker" class="picker" role="group" aria-label="Jump to hole"${open ? "" : " hidden"}>
+      <div class="picker-head">
+        <p class="picker-title">Jump to hole</p>
+        <button type="button" class="tap picker-close" data-action="picker-close">Close</button>
+      </div>
+      <div class="picker-nines">${nine("Out", 0)}${nine("In", 9)}</div>
+    </div>`;
+}
+
+/** waiting: the check panel or Finish round is the main button, so Next is not styled as primary. */
+function nav(state: RoundState, waiting = false): string {
+  const { prev, next } = navLabels(state);
   return `<div class="nav">
-    <button type="button" class="tap nav-btn" data-action="prev" aria-label="Previous hole"${current === 0 ? " disabled" : ""}>‹ Previous</button>
-    <button type="button" class="tap nav-btn${waiting ? "" : " nav-next"}" data-action="next" aria-label="Next hole"${current === 17 ? " disabled" : ""}>Next hole ›</button>
+    <button type="button" class="tap nav-btn" data-action="prev" aria-label="${esc(prev.aria)}"${prev.to === null ? " disabled" : ""}>${esc(prev.text)}</button>
+    <button type="button" class="tap nav-btn${waiting ? "" : " nav-next"}" data-action="next" aria-label="${esc(next.aria)}"${next.to === null ? " disabled" : ""}>${esc(next.text)}</button>
   </div>`;
 }
 

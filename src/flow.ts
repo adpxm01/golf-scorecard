@@ -9,6 +9,7 @@ import {
   formulaScore,
   girState,
   hasScore,
+  isEmptyHole,
   isPlayed,
   LIMITS,
   needsAttention,
@@ -336,4 +337,68 @@ export function leaveCheck(state: RoundState, to: LeaveTarget, kept: KeptHoles):
   const check = shouldCheckBeforeLeaving(state, to);
   if (!check || isKept(kept, state.current, state.draft[state.current])) return null;
   return check;
+}
+
+/* ---------- Hole order: any starting hole (hole 10, hole 4, shotgun starts) ---------- */
+
+/**
+ * Holes other than the current one with nothing entered yet (see isEmptyHole). Derived from the
+ * round only: the starting hole is never stored. A hole with entries that still needs checking
+ * counts as entered (the summary flags it).
+ */
+export function holesLeft(state: RoundState): number {
+  return state.draft.filter((hole, index) => index !== state.current && isEmptyHole(hole)).length;
+}
+
+/**
+ * Where Next goes: the following hole; from hole 18 round to hole 1 while any other hole is still
+ * empty (a round started on hole 10 or 4). Null when there is nowhere sensible to go (hole 18 with
+ * every other hole entered: Finish round is the way on). One step per tap, so skipped holes can
+ * never loop.
+ */
+export function nextHole(state: RoundState): number | null {
+  if (state.current < 17) return state.current + 1;
+  return holesLeft(state) > 0 ? 0 : null;
+}
+
+/** Where Previous goes: the hole before; from hole 1 back to hole 18 only once hole 18 has entries. */
+export function prevHole(state: RoundState): number | null {
+  if (state.current > 0) return state.current - 1;
+  const last = state.draft[17];
+  return last && !isEmptyHole(last) ? 17 : null;
+}
+
+/**
+ * The Finish round button. "primary": every other hole is entered and this one is too (or this is
+ * hole 18, as before), wherever the round started. "secondary": hole 18 while other holes are
+ * still empty (Next goes on to hole 1, but a short round can still finish here). Null: not shown.
+ */
+export function finishButton(state: RoundState): "primary" | "secondary" | null {
+  const hole = state.draft[state.current];
+  const onLast = state.current === 17;
+  if (holesLeft(state) === 0 && (onLast || (hole !== undefined && !isEmptyHole(hole)))) return "primary";
+  return onLast ? "secondary" : null;
+}
+
+/** Next / Previous button text and accessible name. A wrap names the hole it goes to. */
+export function navLabels(state: RoundState): {
+  prev: { text: string; aria: string; to: number | null };
+  next: { text: string; aria: string; to: number | null };
+} {
+  const prevTo = prevHole(state);
+  const nextTo = nextHole(state);
+  const prevWraps = prevTo !== null && prevTo > state.current;
+  const nextWraps = nextTo !== null && nextTo < state.current;
+  return {
+    prev: {
+      to: prevTo,
+      text: prevWraps ? `\u2039 Hole ${prevTo + 1}` : "\u2039 Previous",
+      aria: prevWraps ? `Previous hole: hole ${prevTo + 1}` : "Previous hole",
+    },
+    next: {
+      to: nextTo,
+      text: nextWraps ? `Next: Hole ${nextTo + 1} \u203a` : "Next hole \u203a",
+      aria: nextWraps ? `Next hole: hole ${nextTo + 1}` : "Next hole",
+    },
+  };
 }
