@@ -884,8 +884,8 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
   align-items: center;
   max-width: 100%;
   min-height: 44px;
-  margin: 0 0 0 -8px;
-  padding: 0 8px;
+  margin: 0;
+  padding: 0 7px;
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.1);
@@ -900,10 +900,23 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .title-btn:active { background: rgba(255, 255, 255, 0.2); }
 .title-btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .title-btn[aria-expanded="true"] { background: rgba(255, 255, 255, 0.2); border-color: var(--bar-gold); }
-.title-btn .caret { flex: 0 0 auto; margin-left: 6px; font-size: 0.8em; color: var(--bar-gold); }
+.title-btn .caret { flex: 0 0 auto; margin-left: 5px; font-size: 0.8em; color: var(--bar-gold); }
+/* Phones: "Hole 18 · Par 4 ▾" must fit beside the score pill and undo/redo without overflowing. */
+@media (max-width: 430px) {
+  .title-btn { padding: 0 5px; letter-spacing: -0.03em; }
+  .title-btn .caret { margin-left: 3px; font-size: 0.95em; }
+  .topbar-title:has(.title-btn) ~ .topar { padding-left: 6px; padding-right: 6px; }
+}
+@media (max-width: 389px) {
+  .topbar-title:has(.title-btn) { font-size: 1rem; }
+}
 @media (max-width: 360px) {
-  .title-btn { margin-left: -5px; padding: 0 5px; }
-  .title-btn .caret { margin-left: 3px; }
+  .topbar-title:has(.title-btn) { font-size: 0.9rem; }
+  .topbar-title:has(.title-btn) ~ .topar { padding-left: 5px; padding-right: 5px; }
+}
+@media (max-width: 340px) {
+  .topbar-title:has(.title-btn) { font-size: 0.84rem; }
+  .topbar-title:has(.title-btn) ~ .topar { padding-left: 4px; padding-right: 4px; }
 }
 .title-btn[aria-expanded="true"] .caret { display: inline-block; -webkit-transform: rotate(180deg); transform: rotate(180deg); }
 
@@ -924,6 +937,8 @@ input:focus-visible, textarea:focus-visible, summary:focus-visible {
 .picker .hole .hn { align-self: center; padding: 0; font-family: var(--font-display); font-size: 1.1rem; font-weight: 800; color: var(--ink); }
 .picker .hole .hs { width: 22px; height: 22px; margin-top: 1px; font-size: 0.82rem; }
 .picker .hole.mark-eagle .hs, .picker .hole.mark-double .hs { width: 20px; height: 20px; }
+/* Picker only: the "!" badge sits on the corner so it never covers a two-digit hole number. */
+.picker .hole .tick-needs { top: -7px; right: -6px; box-shadow: 0 0 0 2px var(--card); }
 /* Scored holes get the soft green fill, so done vs. not yet reads at a glance. */
 .picker .hole.tone-good, .picker .hole.tone-bogey, .picker .hole.tone-double { background: var(--soft); }
 .picker .hole.tone-empty .hn { color: var(--muted); font-weight: 700; }
