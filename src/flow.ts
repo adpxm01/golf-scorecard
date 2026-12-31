@@ -380,6 +380,16 @@ export function finishButton(state: RoundState): "primary" | "secondary" | null 
   return onLast ? "secondary" : null;
 }
 
+/**
+ * Confirmation before finishing an unfinished round. Counts every hole with nothing entered,
+ * including the current one, using the same entered rule as Finish (isEmptyHole).
+ */
+export function earlyFinishMessage(state: RoundState): string | null {
+  const left = state.draft.filter(isEmptyHole).length;
+  if (left === 0) return null;
+  return `${left} ${left === 1 ? "hole" : "holes"} left. Finish anyway?`;
+}
+
 /** Next / Previous button text and accessible name. A wrap names the hole it goes to. */
 export function navLabels(state: RoundState): {
   prev: { text: string; aria: string; to: number | null };

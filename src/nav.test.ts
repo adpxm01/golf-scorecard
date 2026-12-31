@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COURSES } from "./courses";
-import { finishButton, holesLeft, navLabels, nextHole, nineLabels, prevHole, scoreToPar } from "./flow";
+import { earlyFinishMessage, finishButton, holesLeft, navLabels, nextHole, nineLabels, prevHole, scoreToPar } from "./flow";
 import { emptyHole, emptyRound, setCount } from "./logic";
 import { renderApp, type RenderOptions } from "./render";
 import type { HoleDraft, RoundState } from "./types";
@@ -107,6 +107,39 @@ describe("Finish round with any starting hole", () => {
   it("holes 1-17 with holes still empty show no Finish round", () => {
     expect(finishButton(roundWith(12, range(10, 12)))).toBeNull();
     expect(finishButton(roundWith(1, []))).toBeNull();
+  });
+});
+
+describe("finishing an unfinished round", () => {
+  it("counts every hole with nothing entered, including the current hole", () => {
+    expect(earlyFinishMessage(roundWith(18, range(10, 18)))).toBe("9 holes left. Finish anyway?");
+    expect(earlyFinishMessage(roundWith(18, []))).toBe("18 holes left. Finish anyway?");
+    expect(earlyFinishMessage(roundWith(18, range(1, 17)))).toBe("1 hole left. Finish anyway?");
+    expect(earlyFinishMessage(roundWith(18, range(2, 18)))).toBe("1 hole left. Finish anyway?");
+  });
+
+  it("uses the same entered rule as Finish", () => {
+    const round = roundWith(18, range(1, 18));
+    round.draft[3] = { ...emptyHole(), tee: "F" }; // entries, needs checking
+    expect(finishButton(round)).toBe("primary");
+    expect(earlyFinishMessage(round)).toBeNull();
+    expect(earlyFinishMessage(roundWith(9, range(1, 18)))).toBeNull();
+  });
+
+  it("shows Finish anyway and Keep playing in place of Finish round", () => {
+    const html = renderApp(options(roundWith(18, range(10, 18)), { confirm: "finish" }));
+    expect(html).toContain("9 holes left. Finish anyway?");
+    expect(html).toMatch(/data-action="confirm-clear" data-kind="finish">Finish anyway<\/button>/);
+    expect(html).toMatch(/data-action="cancel-clear">Keep playing<\/button>/);
+    expect(html).not.toContain(">Finish round</button>");
+  });
+
+  it("a complete round never shows the early-finish confirmation", () => {
+    for (const confirm of [null, "finish"] as const) {
+      const html = renderApp(options(roundWith(9, range(1, 18)), { confirm }));
+      expect(html).not.toContain("Finish anyway?");
+      expect(html).toContain(">Finish round</button>");
+    }
   });
 });
 

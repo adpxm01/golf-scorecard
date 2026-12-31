@@ -52,6 +52,7 @@ import {
   type CourseForm,
 } from "./courses";
 import {
+  earlyFinishMessage,
   keepHole,
   leaveCheck,
   nextHole,
@@ -358,6 +359,7 @@ function showView(next: View): void {
   view = next;
   pendingMove = null;
   pickerOpen = false;
+  if (confirm === "finish") confirm = null;
   paint();
   window.scrollTo(0, 0);
 }
@@ -589,6 +591,53 @@ function startAction(action: string, control: HTMLElement): boolean {
   return false;
 }
 
+function outsideHolePicker(event: Event): boolean {
+  if (!pickerOpen) return false;
+  const target = event.target;
+  if (!(target instanceof Element)) return true;
+  return !target.closest("#hole-picker") && !target.closest("#hole-pick");
+}
+
+/* The first outside tap only closes the hole picker. Wait for click so the same tap can't land
+   on a different control after the layout changes. Don't cancel pointerdown: scrolling still works. */
+for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend"]) {
+  document.addEventListener(
+    type,
+    (event) => {
+      if (!outsideHolePicker(event)) return;
+      event.stopPropagation();
+      // Keep focus and native date/course pickers from taking the dismissing tap.
+      if (type === "mousedown") {
+        event.preventDefault();
+      } else if (type === "pointerup" || type === "mouseup") {
+        const target = event.target;
+        if (
+          event.cancelable &&
+          target instanceof Element &&
+          (target.matches("select, input, textarea") || target.closest("label"))
+        ) {
+          event.preventDefault();
+        }
+      }
+    },
+    { capture: true, passive: false },
+  );
+}
+
+document.addEventListener(
+  "click",
+  (event) => {
+    if (!outsideHolePicker(event)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    pickerOpen = false;
+    contactOpen = null;
+    paint();
+    focusHolePick();
+  },
+  true,
+);
+
 app.addEventListener("click", (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
@@ -597,11 +646,6 @@ app.addEventListener("click", (event) => {
   // The contact picker closes on any tap outside it (a tap on another control still does its job).
   if (contactOpen && !action.startsWith("contact-") && !target.closest(".contact-pop")) {
     contactOpen = null;
-    if (!control) paint();
-  }
-  // So does the jump-to-hole picker.
-  if (pickerOpen && !action.startsWith("pick") && !target.closest("#hole-picker")) {
-    pickerOpen = false;
     if (!control) paint();
   }
   if (!control) return;
@@ -621,8 +665,12 @@ app.addEventListener("click", (event) => {
     return;
   }
   if (action === "cancel-clear") {
+    const was = confirm;
     confirm = null;
     paint();
+    if (was === "finish") {
+      document.querySelector<HTMLElement>('[data-action="finish"]')?.focus({ preventScroll: true });
+    }
     return;
   }
   if (action === "confirm-clear") {
@@ -638,6 +686,11 @@ app.addEventListener("click", (event) => {
       const course = pendingCourse;
       pendingCourse = null;
       commit({ ...state, courseId: course.id, course });
+      return;
+    }
+    if (kind === "finish" && openConfirm === "finish") {
+      // Keep the existing leave-hole check.
+      requestMove("finish");
       return;
     }
     if (kind === "hole" && openConfirm === "hole") {
@@ -700,6 +753,13 @@ app.addEventListener("click", (event) => {
     return;
   }
   if (action === "finish") {
+    if (earlyFinishMessage(state)) {
+      confirm = "finish";
+      paint();
+      document.querySelector<HTMLElement>('.finish-confirm [data-action="cancel-clear"]')?.focus({ preventScroll: true });
+      document.querySelector(".finish-confirm")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     requestMove("finish");
     return;
   }

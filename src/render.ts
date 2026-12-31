@@ -9,6 +9,7 @@ import {
   girButtonOn,
   holeTone,
   formatToPar,
+  earlyFinishMessage,
   finishButton,
   navLabels,
   nineLabels,
@@ -87,7 +88,7 @@ export type PendingMove = number | "finish" | "summary" | null;
 
 export type PanelDone = { text: string; height: number } | null;
 /** Which confirm step is open: clear this hole, clear the round, or replace the round with a new one. */
-export type ConfirmKind = "hole" | "round" | "replace" | "course" | null;
+export type ConfirmKind = "hole" | "round" | "replace" | "course" | "finish" | null;
 
 /** Start screen, in memory only. */
 export interface StartUi {
@@ -446,9 +447,15 @@ function holeScreen(options: RenderOptions, state: RoundState): string {
 
       ${pending ? checkPanel(pending, hole) : options.panelDone ? panelDoneNote(options.panelDone) : ""}
       ${
-        finish
-          ? `<button type="button" class="tap ${finish === "primary" ? "primary " : "wide "}finish-btn" data-action="finish">Finish round</button>`
-          : ""
+        finish && confirm === "finish" && earlyFinishMessage(state)
+          ? `<div class="check-panel finish-confirm" role="alert">
+              <p class="check-text">${esc(earlyFinishMessage(state)!)}</p>
+              <button type="button" class="tap primary" data-action="confirm-clear" data-kind="finish">Finish anyway</button>
+              <button type="button" class="tap" data-action="cancel-clear">Keep playing</button>
+            </div>`
+          : finish
+            ? `<button type="button" class="tap ${finish === "primary" ? "primary " : "wide "}finish-btn" data-action="finish">Finish round</button>`
+            : ""
       }
       ${nav(state, Boolean(pending || options.panelDone) || finish === "primary")}
       ${
