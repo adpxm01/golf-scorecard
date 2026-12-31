@@ -22,6 +22,19 @@ export type ApproachMiss = "short" | "long" | "left" | "right";
  */
 export type CountField = "swings" | "shotsToGreen" | "chips" | "fringePutts" | "putts";
 
+/** Contact on one full swing or chip (v6). */
+export type ContactKind = "good" | "fat" | "thin" | "shank" | "toeheel" | "other";
+
+/** Per-shot contact for a hole (v6), see contact.ts. */
+export interface HoleContact {
+  /** One tag per full swing in order (index 0 = tee shot). Missing entries are "good". */
+  swings: ContactKind[];
+  /** One tag per chip in order (index 0 = Chip 1). Missing entries are "good". */
+  chips: ContactKind[];
+  /** "Didn't track contact": the hole exports "na", not all good. */
+  notTracked: boolean;
+}
+
 export interface OtherPenalty {
   shot: OtherShot;
   kind: PenaltyKind;
@@ -54,6 +67,11 @@ export interface HoleDraft {
   putts: number;
   score: number;
   scoreManual: boolean;
+  /**
+   * Optional (v6). Absent on holes saved before contact tracking and on holes never played since;
+   * such holes export a blank contact column. Never touches score, penalties or shots to green.
+   */
+  contact?: HoleContact;
 }
 
 export interface RoundState {

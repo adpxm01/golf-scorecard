@@ -8,6 +8,7 @@ import "@fontsource/inter/latin-600.css";
 import "@fontsource/inter/latin-700.css";
 import "./styles.css";
 import { renderApp, type ConfirmKind, type PanelDone, type PendingMove, type StartUi, type View } from "./render";
+import { isContactKind, setContact, setContactNotTracked, syncContact, type ContactGroup } from "./contact";
 import { loadCustomCourses, loadState, saveCustomCourses, saveState, upsertCustomCourse } from "./storage";
 import {
   addPenalty,
@@ -17,6 +18,7 @@ import {
   clearHole,
   emptyRound,
   holedOut,
+  isPlayed,
   removePenalty,
   roundHasEntries,
   setPenaltyKind,
@@ -91,6 +93,8 @@ let pendingMove: PendingMove = null;
 let exportOpen = false;
 let confirm: ConfirmKind = null;
 let recoveryOpen = false;
+/** The contact picker: which shot's chip is open (memory only). */
+let contactOpen: { group: ContactGroup; index: number } | null = null;
 /** B3: holes kept as they are with "Keep it" / "Keep N" (index -> snapshot). Memory only. */
 let keptHoles: KeptHoles = {};
 /** B3: the note briefly holding a just-closed leave-check panel's spot. */
@@ -229,6 +233,7 @@ function paint(): void {
     canUndo: history ? canUndo(history) : false,
     canRedo: history ? canRedo(history) : false,
     recoveryOpen,
+    contactOpen,
     pendingCourseName: pendingCourse ? `${pendingCourse.name} (${teeNameOf(pendingCourse)})` : "",
     start,
     customCourses,
@@ -301,7 +306,10 @@ function updateCurrent(next: HoleDraft): void {
   const draft = state.draft.slice();
   const par = state.course.pars[state.current] ?? 4;
   // A hole that became a GIR drops its (unexported) approach miss, in this one place.
-  draft[state.current] = clearApproachIfGir(par, next);
+  const fixed = clearApproachIfGir(par, next);
+  // Contact, also in this one place: any edit that leaves the hole played marks it tracked (all
+  // Good until tagged), and a lower full-swing / chip count drops tags from the end of that group.
+  draft[state.current] = syncContact(fixed, isPlayed(fixed));
   commit({ ...state, draft });
 }
 
@@ -316,6 +324,7 @@ function resetHoleUi(): void {
   pendingMove = null;
   confirm = null;
   recoveryOpen = false;
+  contactOpen = null;
 }
 
 function goTo(index: number): void {
@@ -362,6 +371,7 @@ function panelPick(choice: PanelChoice, control: HTMLElement, state: RoundState,
   pendingMove = null;
   helpOpen = null;
   recoveryOpen = false;
+  contactOpen = null;
   window.clearTimeout(panelDoneTimer);
   removePanelShield();
   panelDone = rect ? { text: panelDoneText(choice), height: rect.height } : null;
@@ -574,8 +584,13 @@ app.addEventListener("click", (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
   const control = target.closest<HTMLElement>("[data-action]");
+  const action = control?.dataset.action ?? "";
+  // The contact picker closes on any tap outside it (a tap on another control still does its job).
+  if (contactOpen && !action.startsWith("contact-") && !target.closest(".contact-pop")) {
+    contactOpen = null;
+    if (!control) paint();
+  }
   if (!control) return;
-  const action = control.dataset.action ?? "";
 
   /* The leave-hole check and the confirm steps only last until the golfer does something else. */
   const choice = panelChoice(action);
@@ -734,6 +749,41 @@ app.addEventListener("click", (event) => {
     }
     return;
   }
+  if (action === "contact-chip") {
+    const group = control.dataset.group === "chips" ? "chips" : "swings";
+    const index = Number(control.dataset.index);
+    if (!Number.isInteger(index)) return;
+    const same = contactOpen !== null && contactOpen.group === group && contactOpen.index === index;
+    contactOpen = same ? null : { group, index };
+    paint();
+    if (!same) {
+      document.querySelector<HTMLElement>('.contact-pop [aria-pressed="true"]')?.focus({ preventScroll: true });
+      document.querySelector(".contact-pop")?.scrollIntoView({ block: "nearest" });
+    }
+    return;
+  }
+  if (action === "contact-close") {
+    const open = contactOpen;
+    contactOpen = null;
+    paint();
+    if (open) refocusContactChip(open);
+    return;
+  }
+  if (action === "contact-pick") {
+    const open = contactOpen;
+    const value = control.dataset.value;
+    contactOpen = null;
+    if (open && isContactKind(value)) {
+      updateCurrent(setContact(hole, open.group, open.index, value));
+      refocusContactChip(open);
+    } else paint();
+    return;
+  }
+  if (action === "contact-skip") {
+    contactOpen = null;
+    updateCurrent(setContactNotTracked(hole, !hole.contact?.notTracked));
+    return;
+  }
   if (action === "approach") {
     const value = control.dataset.value;
     if (value === "short" || value === "long" || value === "left" || value === "right") {
@@ -758,6 +808,21 @@ app.addEventListener("click", (event) => {
     const which = control.dataset.which === "preview" ? "preview" : "round";
     void copyRound(which);
   }
+});
+
+/** After the picker closes, keep keyboard / VoiceOver focus on the shot that was being tagged. */
+function refocusContactChip(open: { group: ContactGroup; index: number }): void {
+  document
+    .querySelector<HTMLElement>(`[data-action="contact-chip"][data-group="${open.group}"][data-index="${open.index}"]`)
+    ?.focus({ preventScroll: true });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !contactOpen) return;
+  const open = contactOpen;
+  contactOpen = null;
+  paint();
+  refocusContactChip(open);
 });
 
 /* Remember the CSV <details> state across repaints (toggle does not bubble, so capture it). */

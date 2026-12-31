@@ -1507,3 +1507,72 @@ textarea {
 
 /* L3: the GIR quick button is hidden when no GIR is possible; + Add penalty then takes the row. */
 .pair-row > :only-child { grid-column: 1 / -1; }
+
+/* ---------- Contact (v6): one compact row of shot chips, picker opens under it ---------- */
+.contact-block {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.contact-head { justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.contact-head .label { min-width: 0; }
+.contact-skip {
+  flex: none;
+  min-height: 44px;
+  padding: 4px 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.contact-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.contact-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  min-height: 44px;
+  padding: 2px 10px;
+  font-size: 15px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.contact-chip .cc-kind { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.01em; }
+.contact-chip.is-miss { background: var(--amber-bg); border-color: var(--amber-edge); color: var(--amber); font-weight: 700; }
+.contact-chip.is-open { outline: 3px solid var(--gold); outline-offset: 1px; }
+.contact-note { margin: 6px 0 0; font-size: 0.9rem; }
+.contact-pop {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--stone);
+  border: 1.5px solid var(--line);
+}
+.contact-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 4px; }
+.contact-pop-title { font-family: var(--font-display); font-weight: 800; font-size: 1rem; color: var(--green); }
+.contact-close { width: 44px; padding: 0; font-size: 1.05rem; }
+.contact-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.contact-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 2px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 10px;
+  text-align: left;
+  line-height: 1.25;
+}
+.contact-opt b { font-size: 15px; font-weight: 800; }
+.contact-opt small { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+.contact-opt.is-miss-opt.is-on { background: var(--amber-badge); border-color: var(--amber-badge); color: #fff; }
+.contact-opt.is-on small { color: inherit; opacity: 0.92; }
+@media (max-width: 389px) {
+  .contact-block { margin-top: 6px; padding-top: 6px; }
+  .contact-chip { min-width: 52px; padding: 2px 8px; font-size: 14px; }
+  .contact-options { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-color-scheme: dark) {
+  .contact-opt.is-miss-opt.is-on { color: #1b1206; }
+}

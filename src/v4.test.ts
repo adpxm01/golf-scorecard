@@ -14,7 +14,17 @@ import {
   validateCourseForm,
   validateStart,
 } from "./courses";
-import { LEGACY_CSV, LEGACY_SAVED_ROUND } from "./fixtures/legacy-round";
+import { LEGACY_CSV as LEGACY_CSV_16, LEGACY_SAVED_ROUND } from "./fixtures/legacy-round";
+
+/**
+ * The live version's CSV for the legacy round, with the v6 "contact" column appended: the first
+ * 16 columns byte-for-byte as before, contact blank on every row (the round has no contact data).
+ */
+const LEGACY_CSV = LEGACY_CSV_16.slice(0, -1)
+  .split("\n")
+  .map((line, i) => (i === 0 ? `${line},contact` : `${line},`))
+  .join("\n")
+  .concat("\n");
 import { canRedo, canUndo, createHistory, record, redo, replacePresent, undo } from "./history";
 import {
   addPenalty,
@@ -191,7 +201,7 @@ describe("Rule A: full swings -> shots to green", () => {
     expect(shownSwings(3, hole)).toBe(1);
     // An empty hole exports exactly as before.
     const round = emptyRound(DATE);
-    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,0,0,0,0,,0,0,,0,`);
+    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,0,0,0,0,,0,0,,0,,`);
   });
 
   it("the first tee shot tap starts swings at par − 2", () => {
@@ -290,7 +300,7 @@ describe("Tiger's par-4 examples", () => {
     expect(hole).toMatchObject({ swings: 3, shotsToGreen: 3, score: 6, scoreManual: false });
     const round = emptyRound(DATE);
     round.draft[0] = hole;
-    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,6,2,3,1,OB,0,0,tee:OB-retee,0,`);
+    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,6,2,3,1,OB,0,0,tee:OB-retee,0,,`);
   });
 
   it("OB drop: OB swing, approach from the drop = 2 swings, +2, 2 putts -> 6", () => {
@@ -299,7 +309,7 @@ describe("Tiger's par-4 examples", () => {
     expect(hole).toMatchObject({ teeObMode: "OB-drop", swings: 2, shotsToGreen: 2, score: 6 });
     const round = emptyRound(DATE);
     round.draft[0] = hole;
-    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,6,2,2,2,OB,0,0,tee:OB-drop,0,`);
+    expect(row(round, 0).join(",")).toBe(`${DATE},Pinewoods G&CC Baguio,blue,5557,1,4,6,2,2,2,OB,0,0,tee:OB-drop,0,,`);
   });
 });
 
@@ -571,12 +581,12 @@ describe("CSV course / tees / yards values", () => {
       pars: Array(18).fill(4),
     });
     const csv = buildCsv(emptyRound(DATE, course), course);
-    expect(csv.split("\n")[1]).toBe(`${DATE},Baguio Country Club Baguio,white men,6012,1,4,0,0,0,0,,0,0,,0,`);
+    expect(csv.split("\n")[1]).toBe(`${DATE},Baguio Country Club Baguio,white men,6012,1,4,0,0,0,0,,0,0,,0,,`);
     expect(csv).not.toContain("70.2");
     expect(csv).not.toContain("128");
     const noYards = courseFromCustom({ ...course, teeName: "Red", yards: null, rating: null, slope: null } as never);
     expect(row(emptyRound(DATE, noYards), 0).slice(1, 4)).toEqual(["Baguio Country Club Baguio", "red", ""]);
-    expect(row(emptyRound(DATE, noYards), 0)).toHaveLength(16);
+    expect(row(emptyRound(DATE, noYards), 0)).toHaveLength(17);
     expect(csvSafe("a,b,,c")).toBe("abc");
     expect(teesCsv("  Blue ")).toBe("blue");
   });
@@ -663,7 +673,7 @@ describe("B1: a played hole with no putts needs checking", () => {
     const round = emptyRound(DATE);
     round.draft[0] = tapTee(4, emptyHole(), "F");
     const row = rowOf(round, 0);
-    expect(row).toHaveLength(16);
+    expect(row).toHaveLength(17);
     expect(row[6]).toBe("");
     expect(row.slice(7, 12)).toEqual(["0", "2", "0", "F", "0"]);
     round.draft[0] = holedOut(round.draft[0]);
@@ -684,7 +694,7 @@ describe("B1: a played hole with no putts needs checking", () => {
     expect(needsPutts(hole)).toBe(false);
     expect(countsAsPlayed(hole)).toBe(true);
     expect(buildCsv(round, round.course).split("\n")[1]).toBe(
-      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,1,4,3,0,3,0,F,1,0,,0,",
+      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,1,4,3,0,3,0,F,1,0,,0,,",
     );
     const summary = summarize(round, round.course);
     expect(summary.score).toBe(3);
@@ -704,7 +714,7 @@ describe("B1: a played hole with no putts needs checking", () => {
     expect(hole).toMatchObject({ putts: 0, score: 1, shotsToGreen: 1 });
     expect(needsAttention(hole)).toBe(false);
     expect(buildCsv(round, round.course).split("\n")[6]).toBe(
-      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,6,3,1,0,1,0,-,0,0,,0,",
+      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,6,3,1,0,1,0,-,0,0,,0,,",
     );
     const summary = summarize(round, round.course);
     expect(summary.score).toBe(1);
@@ -718,7 +728,7 @@ describe("B1: a played hole with no putts needs checking", () => {
     round.draft[0] = stepCount(tapTee(4, emptyHole(), "F"), "chips", 1);
     expect(needsPutts(round.draft[0])).toBe(true);
     expect(buildCsv(round, round.course).split("\n")[1]).toBe(
-      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,1,4,,0,3,0,F,1,0,,0,",
+      "2026-12-15,Pinewoods G&CC Baguio,blue,5557,1,4,,0,3,0,F,1,0,,0,,",
     );
     const summary = summarize(round, round.course);
     expect(summary.holesEntered).toBe(0);

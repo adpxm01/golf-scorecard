@@ -1,3 +1,4 @@
+import { contactCsv, fitContact, parseContact } from "./contact";
 import { courseById } from "./courses";
 import type {
   ApproachMiss,
@@ -14,7 +15,7 @@ import type {
 } from "./types";
 
 export const CSV_HEADER =
-  "date,course,tees,yards,hole,par,score,putts,shots_to_green,penalties,tee_shot,chips,fringe_putts,penalty_details,recovery,approach_miss";
+  "date,course,tees,yards,hole,par,score,putts,shots_to_green,penalties,tee_shot,chips,fringe_putts,penalty_details,recovery,approach_miss,contact";
 
 export const REHIT_HINT =
   "Re-teeing or re-hitting is +1 because that extra swing is already in Full swings.";
@@ -468,6 +469,7 @@ export function approachMissCsv(par: number, hole: HoleDraft): string {
  * The one CSV builder: Copy round and the #csv-preview box both use it.
  * A needsAttention() hole (entries but no shots to green) exports a blank score; every other
  * column, every played hole (score 0 included) and every fully empty hole export as stored.
+ * Columns 1-16 are exactly the pre-v6 export; v6 only appends the "contact" column.
  */
 export function buildCsv(state: RoundState, course: Course): string {
   const rows = state.draft.map((hole, index) => {
@@ -489,6 +491,8 @@ export function buildCsv(state: RoundState, course: Course): string {
       penaltyDetails(hole),
       recoveryCsv(hole),
       approachMissCsv(par, hole),
+      // 17th column, always last. Unplayed/empty holes: blank. See contactCsv for the rest.
+      isPlayed(hole) ? contactCsv(hole) : "",
     ].join(",");
   });
   return `${CSV_HEADER}\n${rows.join("\n")}\n`;
@@ -692,6 +696,13 @@ export function normalizeHole(value: unknown): HoleDraft {
     score: finiteInt(raw.score, LIMITS.score),
     scoreManual: raw.scoreManual === true,
   };
+  // v6 contact: only kept when it was saved; an older hole gets no `contact` key at all.
+  const contact = parseContact((value as { contact?: unknown }).contact);
+  if (contact) return fitContact({ ...normalizeScore(base, legacyHoleOut), contact });
+  return normalizeScore(base, legacyHoleOut);
+}
+
+function normalizeScore(base: HoleDraft, legacyHoleOut: boolean): HoleDraft {
   if (!base.scoreManual) {
     const synced = syncScore(base, base);
     return legacyHoleOut ? { ...synced, scoreManual: true } : synced;
