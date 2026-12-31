@@ -102,34 +102,52 @@ export function fitContact(hole: HoleDraft): HoleDraft {
 }
 
 /**
- * Mark a hole as contact-tracked (all Good until tagged). Called on every edit of a played hole,
- * so a hole played in v6 exports "ok" with zero taps. Holes from older saves are not touched
- * until they are edited, so they keep exporting a blank contact column.
+ * Mark a hole as contact-tracked (all Good until tagged), so a hole played in v6 exports "ok"
+ * with zero taps. Holes from older saves are not touched until they are edited (they keep
+ * exporting a blank contact column); see syncContact for what an edit does to them.
  */
 export function ensureContact(hole: HoleDraft): HoleDraft {
   return hole.contact ? hole : { ...hole, contact: emptyContact() };
 }
 
-/**
- * Run after every hole edit (main.ts updateCurrent): a played hole is marked tracked, then tags
- * past a lowered full-swing / chip count are dropped from the end of that group.
- */
-export function syncContact(hole: HoleDraft, played: boolean): HoleDraft {
-  return fitContact(played ? ensureContact(hole) : hole);
+/** A tapped Contact row: the contact data to change, with the older-hole flag dropped. */
+function tappedContact(hole: HoleDraft): HoleContact {
+  const { legacy: _legacy, ...base } = ensureContact(hole).contact as HoleContact;
+  return base;
 }
 
+/**
+ * Run after every hole edit (main.ts updateCurrent), with the hole before the edit (`prev`,
+ * `prevPlayed`) and after it (`next`, `played`):
+ *   - a hole that was already played with no contact (saved before v6) and is still played gets
+ *     contact marked `legacy`: it exports "na", not "ok", until the Contact row is tapped;
+ *   - any other played hole is marked tracked (all Good until tagged, exports "ok");
+ *   - then tags past a lowered full-swing / chip count are dropped from the end of that group.
+ * `prevPlayed` is passed in (isPlayed lives in logic.ts, which imports this module).
+ */
+export function syncContact(prev: HoleDraft | undefined, prevPlayed: boolean, next: HoleDraft, played: boolean): HoleDraft {
+  if (played && !next.contact && prev && prevPlayed && !prev.contact) {
+    return fitContact({ ...next, contact: { ...emptyContact(), legacy: true } });
+  }
+  return fitContact(played ? ensureContact(next) : next);
+}
+
+/** Tag one shot. Clears the older-hole flag (Drey logged contact on this hole). */
 export function setContact(hole: HoleDraft, group: ContactGroup, index: number, kind: ContactKind): HoleDraft {
   if (!Number.isInteger(index) || index < 0 || index >= contactCount(hole, group)) return hole;
-  const base = ensureContact(hole).contact as HoleContact;
+  const base = tappedContact(hole);
   const tags = base[group].slice();
   while (tags.length < index) tags.push("good");
   tags[index] = kind;
   return { ...hole, contact: { ...base, [group]: tags } };
 }
 
-/** "Didn't track contact". Tags already set are kept (turning it off again brings them back). */
+/**
+ * "Didn't track contact". Tags already set are kept (turning it off again brings them back).
+ * Clears the older-hole flag, so on an edited pre-v6 hole turning it off exports "ok".
+ */
 export function setContactNotTracked(hole: HoleDraft, on: boolean): HoleDraft {
-  const base = ensureContact(hole).contact as HoleContact;
+  const base = tappedContact(hole);
   return { ...hole, contact: { ...base, notTracked: on } };
 }
 
@@ -137,15 +155,17 @@ export function setContactNotTracked(hole: HoleDraft, on: boolean): HoleDraft {
  * CSV "contact" column (17th, last). The caller only passes PLAYED holes; unplayed or empty holes
  * export blank. Choice: a played hole whose contact was shown and not marked "Didn't track" counts
  * as tracked-all-good and exports "ok" even if Drey never opened the picker (every shot starts as
- * Good, a clean hole needs 0 taps).
+ * Good, a clean hole needs 0 taps). Exception: a hole played before v6 and edited in v6 (contact
+ * `legacy`) exports "na" until Drey taps its Contact row.
  *   ""   hole has no contact data (saved before v6 and never edited since)
- *   "na" "Didn't track contact" is on
+ *   "na" "Didn't track contact" is on, or an edited pre-v6 hole whose contact was never logged
  *   "ok" tracked, every shot Good
  *   else the misses only, full swings (S1 = tee shot) then chips (C1...), joined with ";",
  *        e.g. "S2:fat;C1:thin"
  */
 export function contactCsv(hole: HoleDraft): string {
   if (!hole.contact) return "";
+  if (hole.contact.legacy === true) return "na";
   if (hole.contact.notTracked) return "na";
   const misses = contactSlots(hole)
     .filter((slot) => slot.kind !== "good")
@@ -162,9 +182,12 @@ function parseTags(value: unknown, group: ContactGroup): ContactKind[] {
 export function parseContact(value: unknown): HoleContact | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const raw = value as Record<string, unknown>;
-  return {
+  const contact: HoleContact = {
     swings: parseTags(raw.swings, "swings"),
     chips: parseTags(raw.chips, "chips"),
     notTracked: raw.notTracked === true,
   };
+  // Only `true` is kept, so a hole without the flag loads exactly as before.
+  if (raw.legacy === true) contact.legacy = true;
+  return contact;
 }

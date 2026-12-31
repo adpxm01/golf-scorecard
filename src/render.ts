@@ -569,7 +569,9 @@ function recoveryBlock(hole: HoleDraft, helpOpen: string | null, open: boolean):
 function contactBlock(hole: HoleDraft, open: RenderOptions["contactOpen"]): string {
   const slots = contactSlots(hole);
   if (slots.length === 0) return "";
-  const skipped = hole.contact?.notTracked === true;
+  // An edited pre-v6 hole (legacy) shows the tappable chips, not the Didn't-track UI.
+  const legacy = hole.contact?.legacy === true;
+  const skipped = !legacy && hole.contact?.notTracked === true;
   const openSlot = open ? slots.find((slot) => slot.group === open.group && slot.index === open.index) : undefined;
   const chips = slots
     .map((slot) => {
@@ -587,7 +589,7 @@ function contactBlock(hole: HoleDraft, open: RenderOptions["contactOpen"]): stri
         skipped
           ? `<p class="help contact-note">Contact not tracked on this hole.</p>`
           : `<div class="contact-chips" role="group" aria-labelledby="contact-title">${chips}</div>
-      ${hole.contact ? "" : `<p class="help contact-note">Not logged on this older hole yet. Tap a shot to log it.</p>`}
+      ${hole.contact && !legacy ? "" : `<p class="help contact-note">Not logged on this older hole yet. Tap a shot to log it.</p>`}
       ${openSlot ? contactPicker(openSlot.label, openSlot.kind) : ""}`
       }
     </div>`;

@@ -29,8 +29,18 @@ function memory(): StorageLike {
   };
 }
 
-/** What the app does after every hole edit (main.ts updateCurrent). */
-const edit = (hole: HoleDraft) => syncContact(hole, isPlayed(hole));
+/**
+ * What the app does after every hole edit (main.ts updateCurrent): `prev` is the hole before the
+ * edit. Without it, the edit starts from an empty (unplayed) hole, i.e. a fresh v6 hole.
+ */
+const edit = (hole: HoleDraft, prev: HoleDraft = emptyHole()) => syncContact(prev, isPlayed(prev), hole, isPlayed(hole));
+
+/** A par-4 played and saved before v6: Fairway (2 swings), 1 chip, 2 putts, no `contact`. */
+function oldHole(): HoleDraft {
+  const hole = setCount(setCount(tapTee(4, emptyHole(), "F"), "chips", 1), "putts", 2);
+  expect(hole.contact).toBeUndefined();
+  return hole;
+}
 
 /** A par-4 played in v6: Fairway (2 swings), `chips` chips, 2 putts. */
 function played(chips = 0): HoleDraft {
@@ -218,6 +228,57 @@ describe("contact CSV column", () => {
     const rowB = buildCsv(b, b.course).split("\n")[1].split(",");
     expect(rowB.slice(0, 16)).toEqual(rowA.slice(0, 16));
     expect([rowA[16], rowB[16]]).toEqual(["", "S1:shank"]);
+  });
+});
+
+describe("edited pre-v6 holes", () => {
+  it("an old hole never edited exports blank", () => {
+    const round = emptyRound(DATE);
+    round.draft[0] = oldHole();
+    expect(contactCol(round, 0)).toBe("");
+  });
+
+  it("an old played hole edited exports 'na' until the Contact row is tapped", () => {
+    const prev = oldHole();
+    const edited = edit(setCount(prev, "putts", 1), prev);
+    expect(edited.contact).toEqual({ swings: [], chips: [], notTracked: false, legacy: true });
+    expect(contactCsv(edited)).toBe("na");
+    // A second edit keeps it 'na' (it now has contact, but still legacy).
+    const again = edit(setCount(edited, "putts", 2), edited);
+    expect(contactCsv(again)).toBe("na");
+    // Picking a tag logs contact: misses, or "ok" when the tag is Good.
+    expect(contactCsv(setContact(again, "swings", 1, "fat"))).toBe("S2:fat");
+    expect(contactCsv(setContact(again, "chips", 0, "good"))).toBe("ok");
+    expect(setContact(again, "swings", 0, "fat").contact?.legacy).toBeUndefined();
+    // Toggling Didn't track: on -> "na", off -> "ok".
+    const on = setContactNotTracked(again, true);
+    expect(contactCsv(on)).toBe("na");
+    expect(on.contact?.legacy).toBeUndefined();
+    expect(contactCsv(setContactNotTracked(on, false))).toBe("ok");
+    // Edits after the tap stay logged.
+    expect(contactCsv(edit(setContact(again, "chips", 0, "thin"), again))).toBe("C1:thin");
+  });
+
+  it("a fresh hole edited in v6 exports 'ok'", () => {
+    const hole = played(1);
+    expect(contactCsv(edit(setCount(hole, "putts", 1), hole))).toBe("ok");
+  });
+
+  it("the legacy flag survives save and reload, and never changes the first 16 columns", () => {
+    const prev = oldHole();
+    const round = emptyRound(DATE);
+    round.draft[0] = edit(setCount(prev, "putts", 2), prev);
+    const store = memory();
+    expect(saveState(round, store)).toBe(true);
+    const again = loadState(store, DATE)!;
+    expect(again).toEqual(round);
+    expect(contactCol(again, 0)).toBe("na");
+    const plain = emptyRound(DATE);
+    plain.draft[0] = prev;
+    expect(buildCsv(round, round.course).split("\n")[1].split(",").slice(0, 16)).toEqual(
+      buildCsv(plain, plain.course).split("\n")[1].split(",").slice(0, 16),
+    );
+    expect(parseContact({ swings: [], chips: [], notTracked: false, legacy: "yes" })).toEqual({ swings: [], chips: [], notTracked: false });
   });
 });
 

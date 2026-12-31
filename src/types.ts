@@ -33,6 +33,11 @@ export interface HoleContact {
   chips: ContactKind[];
   /** "Didn't track contact": the hole exports "na", not all good. */
   notTracked: boolean;
+  /**
+   * Older hole edited, contact never logged: a hole played before v6 (no `contact`) that was
+   * edited in v6. Exports "na" until Drey taps the Contact row (a tag or "Didn't track").
+   */
+  legacy?: boolean;
 }
 
 export interface OtherPenalty {

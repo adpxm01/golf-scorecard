@@ -308,8 +308,10 @@ function updateCurrent(next: HoleDraft): void {
   // A hole that became a GIR drops its (unexported) approach miss, in this one place.
   const fixed = clearApproachIfGir(par, next);
   // Contact, also in this one place: any edit that leaves the hole played marks it tracked (all
-  // Good until tagged), and a lower full-swing / chip count drops tags from the end of that group.
-  draft[state.current] = syncContact(fixed, isPlayed(fixed));
+  // Good until tagged), except a hole already played before v6 with no contact, which is marked
+  // legacy (exports "na" until tagged); a lower full-swing / chip count drops tags from the end.
+  const prev = state.draft[state.current];
+  draft[state.current] = syncContact(prev, prev ? isPlayed(prev) : false, fixed, isPlayed(fixed));
   commit({ ...state, draft });
 }
 
